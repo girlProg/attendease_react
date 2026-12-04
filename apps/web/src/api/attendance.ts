@@ -507,14 +507,29 @@ export const getSchools = (lgaId?: number, cohortId?: number) => {
   return api.get<PaginatedResponse<School>>("/school/", { params }).then((r) => r.data.results);
 };
 
-// Schools in one LGA + cohort that have verified students, each with a
-// student_count — for the merge UI.
-export const getSchoolsForMerge = (lgaId: number, cohortId: number) =>
+// Schools in one LGA with students the cohort shows, each with a
+// student_count — for the merge UI. No cohort: every school of the LGA (a
+// school to keep in another LGA may hold none of this cohort yet).
+export const getSchoolsForMerge = (lgaId: number, cohortId?: number) =>
   api
     .get<PaginatedResponse<School>>("/school/", {
-      params: { lga: lgaId, cohort: cohortId, verified: true, page_size: 1000 },
+      params: { lga: lgaId, ...(cohortId ? { cohort: cohortId } : {}), page_size: 1000 },
     })
     .then((r) => r.data.results);
+
+export interface MoveSchoolResult {
+  id: number;
+  name: string;
+  lga: LGA;
+  from_lga: LGA;
+  students: number;
+}
+
+// Moves one school, with all its students, to another LGA (school_merge).
+export const moveSchool = (schoolId: number, lgaId: number) =>
+  api
+    .post<MoveSchoolResult>(`/school/${schoolId}/move/`, { lga: lgaId })
+    .then((r) => r.data);
 
 export interface MergeSchoolsResult {
   merged: number;
@@ -522,8 +537,14 @@ export interface MergeSchoolsResult {
   skipped: { from_id: number | string; error: string }[];
 }
 
-// Superuser-only: merge from_ids schools into into_id (the keeper).
-export const mergeSchools = (input: { into_id: number; from_ids: number[]; force?: boolean }) =>
+// Merge from_ids schools into into_id (the keeper). across_lgas: the keeper
+// was chosen from another LGA; force: join schools of different cohorts.
+export const mergeSchools = (input: {
+  into_id: number;
+  from_ids: number[];
+  across_lgas?: boolean;
+  force?: boolean;
+}) =>
   api
     .post<MergeSchoolsResult>("/school/merge/", input)
     .then((r) => r.data);
