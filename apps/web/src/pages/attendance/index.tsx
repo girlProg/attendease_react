@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { Plus } from "lucide-react"
+import { Download, Plus } from "lucide-react"
 
+import { studentAttendanceExport } from "@/api/attendance"
 import { Button } from "@workspace/ui/components/button"
 import { AttendanceFilterBar } from "@/components/attendance-filter-bar"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
@@ -9,6 +10,7 @@ import { PillTabs } from "@/components/pill-tabs"
 import { SearchBar } from "@/components/search-bar"
 import { useAuth } from "@/contexts/auth-context"
 import { useAttendanceFilters, type FilterKey } from "@/hooks/use-attendance-filters"
+import { useColumnDownload } from "@/hooks/use-column-download"
 import { useLogVisit } from "@/hooks/use-log-visit"
 
 import { Overview } from "./overview"
@@ -48,6 +50,7 @@ export function AttendancePage() {
   const { filters, setFilter, options, scope } = useAttendanceFilters()
   const tabFilters = TAB_FILTERS[activeTab]
   const { params: scopeParams, ready: scopeReady } = scope(tabFilters)
+  const attendanceDownload = useColumnDownload(studentAttendanceExport(scopeParams))
 
   const newAttendanceButton = canEditAttendance && (
     <Button
@@ -80,8 +83,23 @@ export function AttendancePage() {
 
       {/* Per-tab actions now live BELOW the tabs, so they can't push the strip
           around. */}
-      {activeTab === "Overview" && (canEditAttendance || isAdmin) && (
+      {activeTab === "Overview" && (
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+          <Button
+            variant="outline"
+            className="h-11 w-full shrink-0 gap-2 rounded-full border-sidebar !bg-white px-5 text-sidebar hover:bg-sidebar/5 sm:w-auto"
+            {...attendanceDownload.press}
+            title={
+              scopeParams.year
+                ? "Every student's attendance, whatever the percentage (CSV). Hold to choose the columns."
+                : "Choose a year first"
+            }
+            disabled={!scopeReady || !scopeParams.year}
+          >
+            <Download className="size-4" />
+            Download attendance
+          </Button>
+          {attendanceDownload.dialog}
           {isAdmin && (
             <DownloadPdfButton
               path="/attendance/overview/report-pdf/"

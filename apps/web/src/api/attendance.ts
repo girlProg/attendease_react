@@ -561,6 +561,13 @@ export const studentsExport = (scope: { cohort?: number; lga?: number }): Export
   },
 });
 
+/** Every active student's term attendance, whether or not they qualify. */
+export const studentAttendanceExport = (scope: FilterScope): ExportSpec => ({
+  path: "/student/export-attendance/",
+  filename: "student_attendance.csv",
+  params: { ...scope },
+});
+
 export const paymentsExport = (params: Record<string, string | number>): ExportSpec => ({
   path: "/student/export-payments/",
   filename: "payments_export.csv",
