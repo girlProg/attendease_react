@@ -1,8 +1,9 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { Download, Plus } from "lucide-react"
+import { useMutation } from "@tanstack/react-query"
+import { Download, FileSpreadsheet, Plus } from "lucide-react"
 
-import { studentAttendanceExport, transitionExport } from "@/api/attendance"
+import { downloadTransition, studentAttendanceExport } from "@/api/attendance"
 import { Button } from "@workspace/ui/components/button"
 import { AttendanceFilterBar } from "@/components/attendance-filter-bar"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
@@ -17,7 +18,6 @@ import { Overview } from "./overview"
 import { RealTime } from "./real-time"
 import { Registers } from "./registers"
 import { Statistics } from "./statistics"
-import { Transition } from "./transition"
 import { UploadHistory } from "./upload-history"
 
 const tabs = [
@@ -26,7 +26,6 @@ const tabs = [
   "Registers",
   "Real-Time",
   "Statistics",
-  "Transition",
 ] as const
 
 // Which filters each tab shows — and therefore applies. Kept as data so the
@@ -39,7 +38,6 @@ const TAB_FILTERS: Record<(typeof tabs)[number], readonly FilterKey[]> = {
   Registers: ["cohort", "term", "year", "lga", "school"],
   "Real-Time": ["cohort", "term", "year", "lga", "school", "week"],
   Statistics: ["cohort", "lga"],
-  Transition: ["cohort", "term", "year", "lga", "school"],
 }
 
 export function AttendancePage() {
@@ -54,7 +52,7 @@ export function AttendancePage() {
   const tabFilters = TAB_FILTERS[activeTab]
   const { params: scopeParams, ready: scopeReady } = scope(tabFilters)
   const attendanceDownload = useColumnDownload(studentAttendanceExport(scopeParams))
-  const transitionDownload = useColumnDownload(transitionExport(scopeParams))
+  const transitionDownload = useMutation({ mutationFn: () => downloadTransition(scopeParams) })
 
   const newAttendanceButton = canEditAttendance && (
     <Button
@@ -88,7 +86,7 @@ export function AttendancePage() {
       {/* Per-tab actions now live BELOW the tabs, so they can't push the strip
           around. */}
       {activeTab === "Overview" && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button
             variant="outline"
             className="h-11 w-full shrink-0 gap-2 rounded-full border-sidebar !bg-white px-5 text-sidebar hover:bg-sidebar/5 sm:w-auto"
@@ -104,6 +102,20 @@ export function AttendancePage() {
             Download attendance
           </Button>
           {attendanceDownload.dialog}
+          <Button
+            variant="outline"
+            className="h-11 w-full shrink-0 gap-2 rounded-full border-sidebar !bg-white px-5 text-sidebar hover:bg-sidebar/5 sm:w-auto"
+            onClick={() => transitionDownload.mutate()}
+            title={
+              scopeParams.year
+                ? "Who attended in the chosen year and showed up in the years after it (Excel)"
+                : "Choose a year first"
+            }
+            disabled={!scopeReady || !scopeParams.year || transitionDownload.isPending}
+          >
+            <FileSpreadsheet className="size-4" />
+            {transitionDownload.isPending ? "Making file…" : "Download transition"}
+          </Button>
           {isAdmin && (
             <DownloadPdfButton
               path="/attendance/overview/report-pdf/"
@@ -114,25 +126,6 @@ export function AttendancePage() {
             />
           )}
           {newAttendanceButton}
-        </div>
-      )}
-      {activeTab === "Transition" && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-          <Button
-            variant="outline"
-            className="h-11 w-full shrink-0 gap-2 rounded-full border-sidebar !bg-white px-5 text-sidebar hover:bg-sidebar/5 sm:w-auto"
-            {...transitionDownload.press}
-            title={
-              scopeParams.year
-                ? "These figures for every school (CSV). Hold to choose the columns."
-                : "Choose a year first"
-            }
-            disabled={!scopeReady || !scopeParams.year}
-          >
-            <Download className="size-4" />
-            Download by school
-          </Button>
-          {transitionDownload.dialog}
         </div>
       )}
       {activeTab === "Real-Time" && (
@@ -158,9 +151,6 @@ export function AttendancePage() {
       )}
       {activeTab === "Statistics" && (
         <Statistics scope={scopeParams} ready={scopeReady} />
-      )}
-      {activeTab === "Transition" && (
-        <Transition scope={scopeParams} ready={scopeReady} />
       )}
     </div>
   )

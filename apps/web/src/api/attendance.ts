@@ -425,48 +425,12 @@ export const getAttendanceByStudentIds = async (
   return map;
 };
 
-/** Of the students counted, how many showed up in one following year. */
-export interface TransitionYear {
-  year: number;
-  // With attendance entered that year, whether or not they were present.
-  entered: number;
-  showed_up: number;
-  // Percent of those entered who showed up; null with nobody entered.
-  rate: number | null;
-}
-
-export interface TransitionTally {
-  attended: number;
-  years: TransitionYear[];
-}
-
-export interface TransitionRow extends TransitionTally {
-  id: number;
-  name: string;
-  // The school's cohort; empty for an LGA.
-  cohort?: string;
-}
-
-export interface TransitionReport {
-  year: number;
-  following_years: number[];
-  by: "lga" | "school";
-  total: TransitionTally;
-  cohorts: TransitionRow[];
-  places: TransitionRow[];
-}
-
-export const getTransition = (scope: FilterScope) =>
-  api
-    .get<TransitionReport>("/student/transition/", { params: scope })
-    .then((response) => response.data);
-
-/** The Transition tab as a CSV: one row per cohort and school. */
-export const transitionExport = (scope: FilterScope): ExportSpec => ({
-  path: "/student/export-transition/",
-  filename: "transition.csv",
-  params: { ...scope },
-});
+/**
+ * Transition and retention (Excel): of the students who attended in the chosen
+ * year, how many showed up in each year after it.
+ */
+export const downloadTransition = (scope: FilterScope) =>
+  downloadFile("/student/export-transition/", "transition_and_retention.xlsx", { params: scope });
 
 export const downloadExcelTemplate = (params: {
   school: number;
