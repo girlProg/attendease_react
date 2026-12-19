@@ -371,31 +371,102 @@ export const getStudents = (
     .then((r) => r.data);
 };
 
+/** The most rows the server sends in one page. */
+const LARGEST_PAGE = 1000;
+
+/**
+ * Every student the filters match, however many pages that takes. Fails rather
+ * than come back short: New Attendance saves exactly the students it lists, and
+ * one left off would have no attendance for the week.
+ */
+export const getAllStudents = async (
+  query: FilterScope & { active?: string },
+): Promise<PaginatedResponse<Student>> => {
+  const first = await getStudents(1, LARGEST_PAGE, query);
+  const students = new Map(first.results.map((student) => [student.id, student]));
+  for (let page = 2; page <= Math.ceil(first.count / LARGEST_PAGE); page += 1) {
+    const next = await getStudents(page, LARGEST_PAGE, query);
+    for (const student of next.results) students.set(student.id, student);
+  }
+  if (students.size !== first.count) {
+    throw new Error(`Loaded ${students.size} of ${first.count} students`);
+  }
+  return { ...first, results: [...students.values()] };
+};
+
+// Student ids go in the address, which the server caps in length.
+const IDS_PER_REQUEST = 200;
+
 export const getAttendanceByStudentIds = async (
   studentIds: number[],
   scope: FilterScope = {},
 ) => {
-  if (studentIds.length === 0) return new Map<number, AttendanceRecord>();
-
   const filterParams: Record<string, string> = {};
   if (scope.year) filterParams.year = scope.year;
   if (scope.term) filterParams.term = scope.term;
   if (scope.week) filterParams.week = scope.week;
 
-  const { data } = await api.get<PaginatedResponse<AttendanceRecord>>("/attendance/", {
-    params: {
-      student__id__in: studentIds.join(","),
-      page_size: studentIds.length,
-      ...filterParams,
-    },
-  });
+  const batches: number[][] = [];
+  for (let start = 0; start < studentIds.length; start += IDS_PER_REQUEST) {
+    batches.push(studentIds.slice(start, start + IDS_PER_REQUEST));
+  }
+  const responses = await Promise.all(
+    batches.map((ids) =>
+      api.get<PaginatedResponse<AttendanceRecord>>("/attendance/", {
+        params: { student__id__in: ids.join(","), page_size: ids.length, ...filterParams },
+      }),
+    ),
+  );
 
   const map = new Map<number, AttendanceRecord>();
-  for (const record of data.results) {
-    map.set(record.student.id, record);
+  for (const { data } of responses) {
+    for (const record of data.results) map.set(record.student.id, record);
   }
   return map;
 };
+
+/** Of the students counted, how many showed up in one following year. */
+export interface TransitionYear {
+  year: number;
+  // With attendance entered that year, whether or not they were present.
+  entered: number;
+  showed_up: number;
+  // Percent of those entered who showed up; null with nobody entered.
+  rate: number | null;
+}
+
+export interface TransitionTally {
+  attended: number;
+  years: TransitionYear[];
+}
+
+export interface TransitionRow extends TransitionTally {
+  id: number;
+  name: string;
+  // The school's cohort; empty for an LGA.
+  cohort?: string;
+}
+
+export interface TransitionReport {
+  year: number;
+  following_years: number[];
+  by: "lga" | "school";
+  total: TransitionTally;
+  cohorts: TransitionRow[];
+  places: TransitionRow[];
+}
+
+export const getTransition = (scope: FilterScope) =>
+  api
+    .get<TransitionReport>("/student/transition/", { params: scope })
+    .then((response) => response.data);
+
+/** The Transition tab as a CSV: one row per cohort and school. */
+export const transitionExport = (scope: FilterScope): ExportSpec => ({
+  path: "/student/export-transition/",
+  filename: "transition.csv",
+  params: { ...scope },
+});
 
 export const downloadExcelTemplate = (params: {
   school: number;

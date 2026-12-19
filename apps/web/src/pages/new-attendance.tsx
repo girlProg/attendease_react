@@ -17,6 +17,7 @@ import {
 import { AttendanceFilterBar } from "@/components/attendance-filter-bar"
 import { PaginationBar } from "@/components/pagination-bar"
 import { PrimaryButton } from "@/components/primary-button"
+import { QueryError } from "@/components/query-error"
 import { CsvUploadDialog } from "@/components/csv-upload-dialog"
 import { StudentPhoto } from "@/components/student-photo"
 import { InactiveSchoolNotice } from "@/components/inactive-school-notice"
@@ -27,6 +28,7 @@ import { useAttendanceFilters, type FilterKey } from "@/hooks/use-attendance-fil
 import { usePagination } from "@/hooks/use-pagination"
 import { useSchoolWeek } from "@/hooks/use-school-week"
 import {
+  getAllStudents,
   getStudents,
   getAttendanceByStudentIds,
   downloadExcelTemplate,
@@ -96,11 +98,20 @@ export function NewAttendancePage() {
     active: "true",
   }
 
+  // Attendance is saved for exactly the students listed, so a chosen school is
+  // always listed whole. Pages are only for browsing before one is chosen:
+  // when they applied to a school too, saving kept the first 100 students and
+  // left the rest with no attendance.
+  const wholeSchool = Boolean(scopeParams.school)
   const studentQuery = useQuery({
-    queryKey: ["students", "new", page, pageSize, studentFilters],
-    queryFn: () => getStudents(page, pageSize, studentFilters),
+    queryKey: wholeSchool
+      ? ["students", "new", "school", studentFilters]
+      : ["students", "new", page, pageSize, studentFilters],
+    queryFn: () =>
+      wholeSchool ? getAllStudents(studentFilters) : getStudents(page, pageSize, studentFilters),
     enabled: scopeReady,
-    placeholderData: keepPreviousData,
+    // Never another school's students while this one's load: they could be saved.
+    placeholderData: wholeSchool ? undefined : keepPreviousData,
   })
   const studentData = studentQuery.data
   const isStudentsLoading = studentQuery.isLoading || !scopeReady
@@ -110,11 +121,15 @@ export function NewAttendancePage() {
     [studentData],
   )
 
-  const { data: attendanceMap } = useQuery({
+  const marksQuery = useQuery({
     queryKey: ["attendance-map", "new", studentIds, scopeParams.year, scopeParams.term, scopeParams.week],
     queryFn: () => getAttendanceByStudentIds(studentIds, scopeParams),
     enabled: studentIds.length > 0,
   })
+  const attendanceMap = marksQuery.data
+  // Saving before the week's saved marks arrive (or are re-read after a save)
+  // would replace them with absent.
+  const listReady = wholeSchool && marksQuery.isSuccess && !marksQuery.isFetching
 
   const totalPages = studentData ? Math.ceil(studentData.count / pageSize) : 0
 
@@ -190,7 +205,9 @@ export function NewAttendancePage() {
       setReasonOverrides({})
       setRemarkOverrides({})
       setErrorMessage("")
-      setSuccessMessage("Attendance saved successfully!")
+      setSuccessMessage(
+        `Attendance saved for ${saved.records.length} student${saved.records.length === 1 ? "" : "s"}.`,
+      )
       setTimeout(() => setSuccessMessage(""), 5000)
     },
     onError: (error) => {
@@ -214,7 +231,7 @@ export function NewAttendancePage() {
   const weekNotBegun = chosenWeekStart !== null && chosenWeekStart > new Date()
 
   function handleSave() {
-    if (!scopeReady || !scopeParams.school || !scopeParams.cohort || !scopeParams.year || !scopeParams.term || !scopeParams.week) return
+    if (!scopeReady || !listReady || !scopeParams.school || !scopeParams.cohort || !scopeParams.year || !scopeParams.term || !scopeParams.week) return
     const students = studentData?.results ?? []
 
     const records = students.map((student) => {
@@ -302,14 +319,25 @@ export function NewAttendancePage() {
         </p>
       )}
 
-      <PaginationBar
-            totalPages={totalPages}
-            currentPage={page}
-            onPageChange={setPage}
-            rowOptions={["100", "500", "1000", "2000"]}
-            defaultRows={String(pageSize)}
-            onRowsChange={handleRowsChange}
-          />
+      {studentQuery.isError || marksQuery.isError ? (
+        <QueryError message="Couldn't load this list, so attendance can't be saved yet. Please refresh the page." />
+      ) : wholeSchool ? (
+        studentIds.length > 0 && (
+          <p className="text-sm font-medium text-sidebar">
+            All {studentIds.length} student{studentIds.length === 1 ? "" : "s"} listed. Saving
+            records every one of them.
+          </p>
+        )
+      ) : (
+        <PaginationBar
+          totalPages={totalPages}
+          currentPage={page}
+          onPageChange={setPage}
+          rowOptions={["100", "500", "1000"]}
+          defaultRows={String(pageSize)}
+          onRowsChange={handleRowsChange}
+        />
+      )}
 
           {/* Table */}
           <div className="overflow-x-auto rounded-2xl border border-border/40 bg-white">
@@ -352,7 +380,7 @@ export function NewAttendancePage() {
                   return (
                     <TableRow key={student.id} className="border-border/40">
                       <TableCell className="text-center text-sm text-muted-foreground">
-                        {(page - 1) * pageSize + index + 1}
+                        {(wholeSchool ? 0 : (page - 1) * pageSize) + index + 1}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
@@ -489,7 +517,7 @@ export function NewAttendancePage() {
         </PrimaryButton>
         <PrimaryButton
           className="w-auto px-8"
-          disabled={isSaving || !scopeReady || weekNotBegun || !scopeParams.school || !scopeParams.cohort || !scopeParams.year || !scopeParams.term || !scopeParams.week}
+          disabled={isSaving || !scopeReady || !listReady || weekNotBegun || !scopeParams.school || !scopeParams.cohort || !scopeParams.year || !scopeParams.term || !scopeParams.week}
           onClick={handleSave}
         >
           {isSaving ? "Saving…" : isUploadingRegister ? "Uploading register…" : "Save Attendance"}
