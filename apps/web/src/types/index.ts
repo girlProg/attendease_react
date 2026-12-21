@@ -286,6 +286,7 @@ export type CapabilityKey =
   | "no_objection"
   | "payment_audit"
   | "reconciliation"
+  | "approve_payee_names"
   | "upload_records"
   | "replace_students"
   | "school_merge"

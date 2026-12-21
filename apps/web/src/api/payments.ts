@@ -119,6 +119,9 @@ export interface DisbursementSettings {
   max_transfers_per_upload: number | null
   // How many schools can be in progress at once, 1 to 10.
   max_schools_at_a_time: number
+  // An account is paid only when the bank's name for it is the name on record,
+  // or someone has approved it on Payments › Names.
+  name_check_required: boolean
   updated_at: string | null
   updated_by: string | null
 }
@@ -172,7 +175,11 @@ export const setDisbursementSettings = (
   changes: Partial<
     Pick<
       DisbursementSettings,
-      "enabled" | "poll_logging" | "max_transfers_per_upload" | "max_schools_at_a_time"
+      | "enabled"
+      | "poll_logging"
+      | "max_transfers_per_upload"
+      | "max_schools_at_a_time"
+      | "name_check_required"
     >
   >,
 ) =>

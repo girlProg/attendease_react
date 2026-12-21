@@ -11,6 +11,7 @@ import {
   History,
   Info,
   FileCheck2,
+  UserCheck,
 } from "lucide-react"
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query"
 
@@ -415,6 +416,15 @@ export function PaymentsPage() {
             Reconciliation
           </Button>
         )}
+        <Button
+          variant="outline"
+          className="h-11 gap-2 rounded-full border-sidebar !bg-white px-5 text-sidebar hover:bg-sidebar/5"
+          title="The name the bank holds for each account, beside the name on record"
+          onClick={() => navigate("/payments/names")}
+        >
+          <UserCheck className="size-4" />
+          Names
+        </Button>
       </div>
 
       <DisbursementStatusStrip />

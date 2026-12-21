@@ -67,8 +67,72 @@ export function PaymentSettingsPage() {
         settings={settings.data}
         canEdit={isSuperuser}
       />
+      <NameCheckSwitch settings={settings.data} canEdit={isSuperuser} />
       {isSuperuser && isStaffuser && <NotificationsSection />}
     </div>
+  )
+}
+
+/**
+ * Whether Disburse reads the name check (Payments › Names). Off: it pays as
+ * before. On: an account is paid only when the bank's name for it is the name
+ * on record, or someone has approved it. Superusers change it.
+ */
+function NameCheckSwitch({
+  settings,
+  canEdit,
+}: {
+  settings: DisbursementSettings
+  canEdit: boolean
+}) {
+  const queryClient = useQueryClient()
+  const required = settings.name_check_required
+  const save = useMutation({
+    mutationFn: () => setDisbursementSettings({ name_check_required: !required }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["disbursement-settings"], result)
+      queryClient.invalidateQueries({ queryKey: ["payee-names-summary"] })
+      queryClient.invalidateQueries({ queryKey: ["payment-audit"] })
+    },
+  })
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-border/40 bg-white p-5 md:max-w-2xl">
+      <div>
+        <h2 className="text-base font-bold text-foreground">Name check before payment</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          While on, Disburse pays an account only when the name the bank holds for it is the name
+          on record, or someone has approved it on Payments › Names. An account not checked yet,
+          waiting for a decision or set aside is skipped and stays ready to pay. Check a
+          cohort&apos;s names before switching this on.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <span
+          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+            required ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+          }`}
+        >
+          {required ? "On" : "Off"}
+        </span>
+        {canEdit && (
+          <Button
+            variant="outline"
+            className="h-10 rounded-full px-5"
+            disabled={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            {save.isPending ? "Saving…" : required ? "Switch off" : "Switch on"}
+          </Button>
+        )}
+      </div>
+      {save.isError && (
+        <p className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          <AlertCircle className="size-4 shrink-0" />
+          {errorText(save.error, "Could not change the switch.")}
+        </p>
+      )}
+    </section>
   )
 }
 

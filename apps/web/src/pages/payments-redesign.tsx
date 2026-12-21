@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Download,
   FileCheck2,
+  UserCheck,
   History,
   Info,
   MoreHorizontal,
@@ -706,6 +707,14 @@ export function NewPaymentsPage() {
                         Reconciliation
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => navigate("/payments/names")}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-sidebar-accent-foreground hover:bg-sidebar/5"
+                    >
+                      <UserCheck className="size-[18px] text-muted-foreground" />
+                      Names
+                    </button>
                     {can("payment_audit") && (
                       <button
                         type="button"
