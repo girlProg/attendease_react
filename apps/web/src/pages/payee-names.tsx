@@ -265,7 +265,7 @@ function NameRow({
 }) {
   const [note, setNote] = useState("")
   // Paying a different name is the exception: it needs a reason.
-  const needsNote = row.state === "different"
+  const needsNote = row.suggestion === "different"
   const canApprove = row.bank_account_name !== "" && row.decision !== "approved"
 
   return (

@@ -34,6 +34,8 @@ export interface PayeeNameCheck {
   lookup_label: string
   lookup_detail: string
   checked_at: string | null
+  // What the rules made of the two names, whatever was decided since.
+  suggestion: "same" | "likely" | "check" | "different" | ""
   reason: string
   state: NameState
   advice: string
