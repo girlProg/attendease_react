@@ -74,9 +74,9 @@ export function PaymentSettingsPage() {
 }
 
 /**
- * Whether Disburse reads the name check (Payments › Names). Off: it pays as
- * before. On: an account is paid only when the bank's name for it is the name
- * on record, or someone has approved it. Superusers change it.
+ * Whether Disburse reads the name check. Off: it pays as before. On: an
+ * account is paid only when the bank's name for it is the name on record or
+ * similar enough, or someone has approved it. Superusers change it.
  */
 function NameCheckSwitch({
   settings,
@@ -101,10 +101,10 @@ function NameCheckSwitch({
       <div>
         <h2 className="text-base font-bold text-foreground">Name check before payment</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          While on, Disburse pays an account only when the name the bank holds for it is the name
-          on record, or someone has approved it on Payments › Names. An account not checked yet,
-          waiting for a decision or set aside is skipped and stays ready to pay. Check a
-          cohort&apos;s names before switching this on.
+          While on, the name the bank holds for each account is checked in the background before
+          payment. Disburse pays an account when that name is the same as the name on record or
+          similar enough. Any other shows as Name mismatch on Payments and is not paid unless
+          someone approves it there.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">

@@ -11,7 +11,6 @@ import {
   History,
   Info,
   FileCheck2,
-  UserCheck,
 } from "lucide-react"
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query"
 
@@ -53,6 +52,7 @@ import { anyRunInProgress, rereadAfterRefresh } from "@/lib/payout-run"
 import { useColumnDownload } from "@/hooks/use-column-download"
 import { DisburseDialog } from "@/components/disburse-dialog"
 import { NameCheckGate } from "@/components/name-check-gate"
+import { NameMismatchDetail } from "@/components/name-mismatch"
 import { useNameMismatches } from "@/hooks/use-name-mismatches"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
 import { DisbursementSwitch } from "@/components/disbursement-switch"
@@ -324,7 +324,6 @@ export function PaymentsPage() {
           <NameCheckGate
             scope={scopeParams}
             className="ml-2 inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full bg-sidebar px-5 text-sm font-semibold text-white hover:bg-sidebar/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground/70"
-            reviewClassName="ml-2 inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-5 text-sm font-semibold text-amber-800 hover:bg-amber-100"
           >
             <DisburseDialog
               cohort={scopeParams.cohort}
@@ -425,15 +424,6 @@ export function PaymentsPage() {
             Reconciliation
           </Button>
         )}
-        <Button
-          variant="outline"
-          className="h-11 gap-2 rounded-full border-sidebar !bg-white px-5 text-sidebar hover:bg-sidebar/5"
-          title="The name the bank holds for each account, beside the name on record"
-          onClick={() => navigate("/payments/names")}
-        >
-          <UserCheck className="size-4" />
-          Names
-        </Button>
       </div>
 
       <DisbursementStatusStrip />
@@ -563,22 +553,30 @@ export function PaymentsPage() {
                               </TableCell>
                               <TableCell className="text-center">
                                 {(() => {
-                                  // Set aside on Payments › Names and not sent.
-                                  const heldForName =
-                                    mismatches.has(record.id) &&
-                                    !payment?.disbursed &&
-                                    !payment?.disbursement_status
-                                  const badge = heldForName ? NAME_MISMATCH_BADGE : paymentStatusBadge(payment)
+                                  // Not sent because the bank's name isn't the
+                                  // name on record.
+                                  const mismatch =
+                                    !payment?.disbursed && !payment?.disbursement_status
+                                      ? mismatches.get(record.id)
+                                      : undefined
+                                  const badge = mismatch ? NAME_MISMATCH_BADGE : paymentStatusBadge(payment)
                                   return (
-                                    <StatusBadge
-                                      variant={badge.variant}
-                                      label={badge.label}
-                                      title={
-                                        heldForName
-                                          ? NAME_MISMATCH_TITLE
-                                          : (payment?.disbursement_reason ?? undefined)
-                                      }
-                                    />
+                                    <>
+                                      <StatusBadge
+                                        variant={badge.variant}
+                                        label={badge.label}
+                                        title={
+                                          mismatch
+                                            ? NAME_MISMATCH_TITLE
+                                            : (payment?.disbursement_reason ?? undefined)
+                                        }
+                                      />
+                                      {mismatch && (
+                                        <div className="flex justify-center text-left">
+                                          <NameMismatchDetail mismatch={mismatch} />
+                                        </div>
+                                      )}
+                                    </>
                                   )
                                 })()}
                               </TableCell>

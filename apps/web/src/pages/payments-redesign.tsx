@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Download,
   FileCheck2,
-  UserCheck,
   History,
   Info,
   MoreHorizontal,
@@ -53,6 +52,7 @@ import {
 import { useColumnDownload } from "@/hooks/use-column-download"
 import { DisburseDialog } from "@/components/disburse-dialog"
 import { NameCheckGate } from "@/components/name-check-gate"
+import { NameMismatchDetail } from "@/components/name-mismatch"
 import { useNameMismatches } from "@/hooks/use-name-mismatches"
 import { ScopeLabel, ScopeSelect, Segments } from "@/components/scope-bar"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
@@ -95,7 +95,8 @@ type RowStatus =
 // Tab names; each row's own badge keeps the bank's status word.
 const TAB_LABEL: Record<RowStatus, string> = {
   not_sent: "Not sent",
-  // Set aside on Payments › Names: Disburse leaves these out.
+  // The bank's name isn't the name on record: Disburse leaves these out
+  // unless someone approves them here.
   name_mismatch: "Name mismatch",
   queued: "Queued",
   in_flight: "In flight",
@@ -311,7 +312,7 @@ export function NewPaymentsPage() {
     if (status === "unknown") return "unknown"
     if (status === "awaiting_bank") return "awaiting_bank"
     if (status === "sending" || status === "submitted" || status === "processing") return "in_flight"
-    // Set aside on Payments › Names: not sent, and Disburse won't send it.
+    // A name mismatch: not sent, and Disburse won't send it until approved.
     if (mismatches.has(record.id)) return "name_mismatch"
     // Not at the bank yet: queued while this school's payout is going out.
     return running && runIsHere ? "queued" : "not_sent"
@@ -341,7 +342,7 @@ export function NewPaymentsPage() {
   // Only ever added to the strip: the school's progress reads the summary alone.
   const historic = useHistoricPayments(scopeParams, scopeReady)
   const failed = summary?.failed ?? 0
-  // Accounts set aside for their name are not paid, so not counted as to pay.
+  // Name mismatches are not paid, so not counted as to pay.
   const heldForName = wholeScopeLoaded ? counts.name_mismatch : 0
   const notPaid = Math.max(students - successful - heldForName, 0)
   const disburseLabel = !disbursementsOn
@@ -569,7 +570,6 @@ export function NewPaymentsPage() {
           <NameCheckGate
             scope={scopeParams}
             className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl bg-sidebar px-4 text-[13px] font-semibold text-white hover:bg-sidebar/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground/70"
-            reviewClassName="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl border border-amber-300 bg-amber-50 px-4 text-[13px] font-semibold text-amber-800 hover:bg-amber-100"
           >
             <DisburseDialog
               cohort={scopeParams.cohort}
@@ -639,14 +639,6 @@ export function NewPaymentsPage() {
                         Reconciliation
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => navigate("/payments/names")}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-sidebar-accent-foreground hover:bg-sidebar/5"
-                    >
-                      <UserCheck className="size-[18px] text-muted-foreground" />
-                      Names
-                    </button>
                     {can("payment_audit") && (
                       <button
                         type="button"
@@ -834,10 +826,10 @@ export function NewPaymentsPage() {
               ) : (
                 shownRecords.map((record) => {
                   const payment = paymentFor(record)
-                  const badge =
-                    statuses.get(record.id) === "name_mismatch"
-                      ? NAME_MISMATCH_BADGE
-                      : paymentStatusBadge(payment)
+                  // Not sent because the bank's name isn't the name on record.
+                  const mismatch =
+                    statuses.get(record.id) === "name_mismatch" ? mismatches.get(record.id) : undefined
+                  const badge = mismatch ? NAME_MISMATCH_BADGE : paymentStatusBadge(payment)
                   const atBank = termSelected ? payment?.disbursement_account_name : null
                   return (
                     <TableRow key={record.id} className="border-border/30">
@@ -933,12 +925,9 @@ export function NewPaymentsPage() {
                         <StatusBadge
                           variant={badge.variant}
                           label={badge.label}
-                          title={
-                            statuses.get(record.id) === "name_mismatch"
-                              ? NAME_MISMATCH_TITLE
-                              : (payment?.disbursement_reason ?? undefined)
-                          }
+                          title={mismatch ? NAME_MISMATCH_TITLE : (payment?.disbursement_reason ?? undefined)}
                         />
+                        {mismatch && <NameMismatchDetail mismatch={mismatch} />}
                         {statuses.get(record.id) === "failed" && payment?.disbursement_reason && (
                           <div className="mt-0.5 max-w-56 truncate text-[11.5px] text-red-600" title={payment.disbursement_reason}>
                             {payment.disbursement_reason}

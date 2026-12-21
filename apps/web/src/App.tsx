@@ -21,7 +21,6 @@ import { PaymentsPage } from "@/pages/payments"
 import { NewPaymentsPage } from "@/pages/payments-redesign"
 import { PaymentAuditPage } from "@/pages/payment-audit"
 import { ReconciliationPage } from "@/pages/reconciliation"
-import { PayeeNamesPage } from "@/pages/payee-names"
 import { MeStatsPage } from "@/pages/me-stats"
 import { StudentsPage } from "@/pages/students"
 import { ProfilePage } from "@/pages/profile"
@@ -94,7 +93,6 @@ export function App() {
         </Route>
         <Route element={<CapabilityRoute capability="view_payments" />}>
           <Route path="payments" element={<PaymentsRoute />} />
-          <Route path="payments/names" element={<PayeeNamesPage />} />
         </Route>
         <Route element={<CapabilityRoute capability="payment_audit" />}>
           <Route path="payments/audit" element={<PaymentAuditPage />} />
