@@ -52,6 +52,7 @@ import {
 } from "@/api/payments"
 import { useColumnDownload } from "@/hooks/use-column-download"
 import { DisburseDialog } from "@/components/disburse-dialog"
+import { NameCheckGate } from "@/components/name-check-gate"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
 import { NoObjectionDialog } from "@/components/no-objection-dialog"
 import { PayoutOutcome, PayoutTracker } from "@/components/payout-tracker"
@@ -640,26 +641,32 @@ export function NewPaymentsPage() {
                 ? "Term not open for payment"
                 : "Choose a term"}
           </span>
-          <DisburseDialog
-            cohort={scopeParams.cohort}
-            year={scopeParams.year}
-            term={scopeParams.term}
-            school={scopeParams.school}
-            lga={scopeParams.lga}
-            scopeReady={scopeReady}
-            name={appliedSearch || undefined}
-            defaultPayee={cohortPayee}
-            termLabel={termSelected ? `${ordinal(filters.term)} Term` : null}
-            termSelected={termSelected}
-            triggerDisabled={disburseOff}
-            triggerLabel={
-              <>
-                <Send className="size-[18px]" />
-                {disburseLabel}
-              </>
-            }
-            triggerClassName="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-700 px-4 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground/70"
-          />
+          <NameCheckGate
+            scope={scopeParams}
+            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl bg-sidebar px-4 text-[13px] font-semibold text-white hover:bg-sidebar/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground/70"
+            reviewClassName="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl border border-amber-300 bg-amber-50 px-4 text-[13px] font-semibold text-amber-800 hover:bg-amber-100"
+          >
+            <DisburseDialog
+              cohort={scopeParams.cohort}
+              year={scopeParams.year}
+              term={scopeParams.term}
+              school={scopeParams.school}
+              lga={scopeParams.lga}
+              scopeReady={scopeReady}
+              name={appliedSearch || undefined}
+              defaultPayee={cohortPayee}
+              termLabel={termSelected ? `${ordinal(filters.term)} Term` : null}
+              termSelected={termSelected}
+              triggerDisabled={disburseOff}
+              triggerLabel={
+                <>
+                  <Send className="size-[18px]" />
+                  {disburseLabel}
+                </>
+              }
+              triggerClassName="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-700 px-4 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground/70"
+            />
+          </NameCheckGate>
           {lastRunText && (
             <span className="min-w-0 break-words text-xs text-muted-foreground/80">{lastRunText}</span>
           )}

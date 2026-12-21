@@ -27,7 +27,9 @@ import { useLogVisit } from "@/hooks/use-log-visit"
 import { usePagination } from "@/hooks/use-pagination"
 import {
   checkPayeeNames,
+  decideAllPayeeNames,
   decidePayeeNames,
+  type BulkDecision,
   getPayeeNames,
   getPayeeNameSummary,
   type NameDecision,
@@ -38,12 +40,16 @@ import {
 const NAME_FILTERS: readonly FilterKey[] = ["cohort", "lga", "school"]
 const COLUMN_COUNT = 6
 
-// The tabs, the ones that need a person first.
-const TABS: readonly { value: NameState; label: string }[] = [
-  { value: "likely", label: "Likely the same" },
-  { value: "check", label: "Look at both" },
+type Tab = NameState | "all"
+
+// Everything first (the server lists the ones with a problem at the top), then
+// each kind on its own.
+const TABS: readonly { value: Tab; label: string }[] = [
+  { value: "all", label: "All" },
   { value: "different", label: "Different" },
   { value: "no_answer", label: "No name found" },
+  { value: "check", label: "Look at both" },
+  { value: "likely", label: "Likely the same" },
   { value: "not_checked", label: "Not checked" },
   { value: "same", label: "Same" },
   { value: "approved", label: "Approved" },
@@ -59,6 +65,13 @@ const BADGES: Record<NameState, StatusVariant> = {
   no_answer: "retry",
   not_checked: "muted",
   set_aside: "neutral",
+}
+
+// A problem is tinted so it can't be missed in the whole list.
+const ROW_TINTS: Partial<Record<NameState, string>> = {
+  different: "bg-red-50/70 hover:bg-red-50",
+  no_answer: "bg-orange-50/70 hover:bg-orange-50",
+  check: "bg-amber-50/60 hover:bg-amber-50",
 }
 
 function errorText(error: unknown, fallback: string): string {
@@ -85,7 +98,8 @@ export function PayeeNamesPage() {
   const canDecide = can("approve_payee_names")
   const { filters, setFilter, options, scope } = useAttendanceFilters()
   const { params: scopeParams, ready } = scope(NAME_FILTERS)
-  const [tab, setTab] = useState<NameState>("likely")
+  const [tab, setTab] = useState<Tab>("all")
+  const [reason, setReason] = useState("")
   const { page, setPage, pageSize, handleRowsChange } = usePagination([scopeParams, tab])
 
   const summary = useQuery({
@@ -118,13 +132,27 @@ export function PayeeNamesPage() {
       decidePayeeNames(change.ids, change.decision, change.note),
     onSuccess: refresh,
   })
+  const decideAll = useMutation({
+    mutationFn: (which: BulkDecision) => decideAllPayeeNames(scopeParams, which, reason.trim()),
+    onSuccess: () => {
+      setReason("")
+      refresh()
+    },
+  })
 
   if (summary.isError || names.isError) return <QueryError />
 
   const counts = summary.data?.counts
   const rows = names.data?.results ?? []
   const totalPages = names.data ? Math.ceil(names.data.count / pageSize) : 0
-  const waiting = counts ? counts.likely + counts.check + counts.different : 0
+  const waiting = counts
+    ? counts.likely + counts.check + counts.different + counts.no_answer
+    : 0
+  const recommended = counts?.likely ?? 0
+  const approvable = counts ? counts.likely + counts.check + counts.different : 0
+  const problems = counts ? counts.different + counts.no_answer : 0
+  const different = counts?.different ?? 0
+  const deciding = decide.isPending || decideAll.isPending
   const toLookUp = counts?.not_checked ?? 0
   const cohortChosen = scopeParams.cohort !== undefined
 
@@ -176,15 +204,70 @@ export function PayeeNamesPage() {
       {!cohortChosen && canDecide && (
         <p className="text-sm text-muted-foreground">Choose a cohort to check its names.</p>
       )}
-      {(check.isError || decide.isError) && (
+      {(check.isError || decide.isError || decideAll.isError) && (
         <p className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
           <AlertCircle className="size-4 shrink-0" />
-          {errorText(check.error ?? decide.error, "That didn't work. Please try again.")}
+          {errorText(
+            check.error ?? decide.error ?? decideAll.error,
+            "That didn't work. Please try again.",
+          )}
         </p>
       )}
 
+      {canDecide && cohortChosen && waiting > 0 && (
+        <div className="space-y-3 rounded-2xl border border-border/40 bg-white p-4">
+          <p className="text-sm font-semibold text-foreground">
+            {waiting.toLocaleString()} waiting for a decision
+            {scopeParams.school === undefined ? " in everything chosen above" : " in this school"}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              className="h-10 rounded-full px-5"
+              disabled={deciding || recommended === 0}
+              title="The ones suggested for payment: the same name, spelt or spaced differently"
+              onClick={() => decideAll.mutate("recommended")}
+            >
+              Approve all recommended ({recommended.toLocaleString()})
+            </Button>
+            <Button
+              variant="outline"
+              className="h-10 rounded-full px-5"
+              disabled={deciding || approvable === 0 || (different > 0 && reason.trim() === "")}
+              title={
+                different > 0
+                  ? "Includes different names: give the reason first"
+                  : "Every account the bank returned a name for"
+              }
+              onClick={() => decideAll.mutate("all")}
+            >
+              Approve all ({approvable.toLocaleString()})
+            </Button>
+            <Button
+              variant="outline"
+              className="h-10 rounded-full border-red-200 px-5 text-red-700 hover:bg-red-50"
+              disabled={deciding || problems === 0}
+              title="Different names, and accounts the bank has no name for"
+              onClick={() => decideAll.mutate("problems")}
+            >
+              Set aside all with problems ({problems.toLocaleString()})
+            </Button>
+          </div>
+          {different > 0 && (
+            <Input
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder={`Approve all includes ${different.toLocaleString()} different name${different === 1 ? "" : "s"}: why pay them?`}
+              className="h-10 max-w-xl text-sm"
+            />
+          )}
+        </div>
+      )}
+
       <PillTabs
-        tabs={TABS.map((entry) => ({ ...entry, count: counts?.[entry.value] }))}
+        tabs={TABS.map((entry) => ({
+          ...entry,
+          count: entry.value === "all" ? summary.data?.total : counts?.[entry.value],
+        }))}
         active={tab}
         onChange={setTab}
       />
@@ -197,16 +280,6 @@ export function PayeeNamesPage() {
           defaultRows={String(pageSize)}
           onRowsChange={handleRowsChange}
         />
-        {canDecide && tab === "likely" && rows.length > 0 && (
-          <Button
-            variant="outline"
-            className="h-10 rounded-full px-5"
-            disabled={decide.isPending}
-            onClick={() => decide.mutate({ ids: rows.map((row) => row.id), decision: "approved" })}
-          >
-            Approve the {rows.length.toLocaleString()} on this page
-          </Button>
-        )}
         {canDecide && tab === "not_checked" && toLookUp > 0 && cohortChosen && (
           <Button
             variant="outline"
@@ -238,7 +311,7 @@ export function PayeeNamesPage() {
                 key={row.id}
                 row={row}
                 canDecide={canDecide}
-                busy={decide.isPending}
+                busy={deciding}
                 onDecide={(decision, note) => decide.mutate({ ids: [row.id], decision, note })}
               />
             ))}
@@ -266,10 +339,12 @@ function NameRow({
   const [note, setNote] = useState("")
   // Paying a different name is the exception: it needs a reason.
   const needsNote = row.suggestion === "different"
-  const canApprove = row.bank_account_name !== "" && row.decision !== "approved"
+  // The same name needs nobody: it is paid unless someone sets it aside.
+  const canApprove =
+    row.bank_account_name !== "" && row.decision !== "approved" && row.state !== "same"
 
   return (
-    <TableRow>
+    <TableRow className={ROW_TINTS[row.state]}>
       <TableCell>
         <StudentLink studentId={row.student} className="font-medium">
           {row.student_name}

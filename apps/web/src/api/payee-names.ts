@@ -55,18 +55,31 @@ export interface PayeeNameSummary {
   checking: boolean
 }
 
-type NameScope = Pick<FilterScope, "cohort" | "lga" | "school">
+export type NameScope = Pick<FilterScope, "cohort" | "lga" | "school">
 
+/** `state` "all": every account, the ones with a problem first. */
 export const getPayeeNames = (
   scope: NameScope,
-  state: NameState,
+  state: NameState | "all",
   page: number,
   pageSize: number,
 ) =>
   api
     .get<PaginatedResponse<PayeeNameCheck>>("/payee-names/", {
-      params: { ...scope, state, page, page_size: pageSize },
+      params: { ...scope, state: state === "all" ? undefined : state, page, page_size: pageSize },
     })
+    .then((response) => response.data)
+
+/**
+ * Decide every waiting account of the scope at once: approve the ones
+ * suggested for payment, approve every one with a name (a note is needed if any
+ * is different), or set aside the ones with a problem.
+ */
+export type BulkDecision = "recommended" | "all" | "problems"
+
+export const decideAllPayeeNames = (scope: NameScope, which: BulkDecision, note = "") =>
+  api
+    .post<{ changed: number }>("/payee-names/decide-all/", { ...scope, which, note })
     .then((response) => response.data)
 
 export const getPayeeNameSummary = (scope: NameScope) =>

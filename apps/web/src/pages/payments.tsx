@@ -52,6 +52,7 @@ import {
 import { anyRunInProgress, rereadAfterRefresh } from "@/lib/payout-run"
 import { useColumnDownload } from "@/hooks/use-column-download"
 import { DisburseDialog } from "@/components/disburse-dialog"
+import { NameCheckGate } from "@/components/name-check-gate"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
 import { DisbursementSwitch } from "@/components/disbursement-switch"
 import { DisbursementStatusStrip } from "@/components/disbursement-status-strip"
@@ -318,20 +319,26 @@ export function PaymentsPage() {
               </span>
             )}
           </span>
-          <DisburseDialog
-            cohort={scopeParams.cohort}
-            year={scopeParams.year}
-            term={scopeParams.term}
-            school={scopeParams.school}
-            lga={scopeParams.lga}
-            scopeReady={scopeReady}
-            name={appliedSearch || undefined}
-            defaultPayee={cohortPayee}
-            termLabel={termSelected ? getTermLabel(filters.term) : null}
-            termSelected={termSelected}
-            triggerLabel="Disburse"
-            triggerClassName="absolute right-1.5 inline-flex h-8 w-28 items-center justify-center rounded-full bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700"
-          />
+          <NameCheckGate
+            scope={scopeParams}
+            className="ml-2 inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full bg-sidebar px-5 text-sm font-semibold text-white hover:bg-sidebar/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground/70"
+            reviewClassName="ml-2 inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-5 text-sm font-semibold text-amber-800 hover:bg-amber-100"
+          >
+            <DisburseDialog
+              cohort={scopeParams.cohort}
+              year={scopeParams.year}
+              term={scopeParams.term}
+              school={scopeParams.school}
+              lga={scopeParams.lga}
+              scopeReady={scopeReady}
+              name={appliedSearch || undefined}
+              defaultPayee={cohortPayee}
+              termLabel={termSelected ? getTermLabel(filters.term) : null}
+              termSelected={termSelected}
+              triggerLabel="Disburse"
+              triggerClassName="absolute left-[10.625rem] inline-flex h-8 w-28 items-center justify-center rounded-full bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700"
+            />
+          </NameCheckGate>
         </div>
         <Button
           variant="outline"
