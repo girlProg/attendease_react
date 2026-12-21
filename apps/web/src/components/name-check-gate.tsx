@@ -5,10 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/contexts/auth-context"
 import { checkPayeeNames, getPayeeNameSummary, type NameScope } from "@/api/payee-names"
 
+function nameScope(scope: NameScope): NameScope {
+  return { cohort: scope.cohort, lga: scope.lga, school: scope.school }
+}
+
 /** The name check of the chosen school; nothing is asked until one is chosen. */
 function useSchoolNames(scope: NameScope) {
   const chosen = scope.cohort !== undefined && scope.school !== undefined
-  const names: NameScope = { cohort: scope.cohort, lga: scope.lga, school: scope.school }
+  const names = nameScope(scope)
   const summary = useQuery({
     queryKey: ["payee-names-summary", names],
     queryFn: () => getPayeeNameSummary(names),
@@ -20,10 +24,10 @@ function useSchoolNames(scope: NameScope) {
 
 /**
  * Stands where Disburse is. While the name check is required (Settings ›
- * Payments), a school's names are checked with the bank first: the button here
- * does that, and Disburse (`children`) only takes its place once every account
- * has been looked up. Names still waiting for a decision get a button to
- * review them; Disburse leaves those out.
+ * Payments), a school is locked until its names are done: first the button
+ * here checks them with the bank, then it sends whoever is paying to review
+ * the ones waiting, and only when every name is approved or set aside does
+ * Disburse (`children`) take its place. The server refuses the same way.
  *
  * With the check off, or no school chosen, this is just Disburse.
  */
@@ -78,20 +82,18 @@ export function NameCheckGate({
   }
 
   const waiting = counts.likely + counts.check + counts.different + counts.no_answer
-  return (
-    <>
-      {children}
-      {waiting > 0 && (
-        <button
-          type="button"
-          className={reviewClassName}
-          title="These are left out of Disburse until someone approves them"
-          onClick={() => navigate("/payments/names")}
-        >
-          <UserCheck className="size-[18px]" />
-          Review {waiting.toLocaleString()} name{waiting === 1 ? "" : "s"}
-        </button>
-      )}
-    </>
-  )
+  if (waiting > 0) {
+    return (
+      <button
+        type="button"
+        className={reviewClassName}
+        title="This school can be paid once every name is approved or set aside"
+        onClick={() => navigate("/payments/names")}
+      >
+        <UserCheck className="size-[18px]" />
+        Review {waiting.toLocaleString()} name{waiting === 1 ? "" : "s"} before paying
+      </button>
+    )
+  }
+  return <>{children}</>
 }

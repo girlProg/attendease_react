@@ -5,6 +5,12 @@ export interface StatusBadgeSpec {
   label: string
 }
 
+// An unpaid student whose account was set aside on Payments › Names: the
+// bank's name for it is not the name on record, so Disburse leaves it out.
+export const NAME_MISMATCH_BADGE: StatusBadgeSpec = { variant: "name_mismatch", label: "NAME MISMATCH" }
+export const NAME_MISMATCH_TITLE =
+  "Set aside on Payments › Names: the bank's name for this account is not the name on record"
+
 // Badge for a bare transfer status (the canonical `status` on a disbursement
 // transaction/batch), optionally labelled with the bank's own status word.
 // Every state gets its own colour so no two stages look alike.

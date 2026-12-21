@@ -53,6 +53,8 @@ import {
 import { useColumnDownload } from "@/hooks/use-column-download"
 import { DisburseDialog } from "@/components/disburse-dialog"
 import { NameCheckGate } from "@/components/name-check-gate"
+import { useNameMismatches } from "@/hooks/use-name-mismatches"
+import { ScopeLabel, ScopeSelect, Segments } from "@/components/scope-bar"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
 import { NoObjectionDialog } from "@/components/no-objection-dialog"
 import { PayoutOutcome, PayoutTracker } from "@/components/payout-tracker"
@@ -65,7 +67,7 @@ import { StudentLink } from "@/components/student-link"
 import { StudentPhoto } from "@/components/student-photo"
 import { TableEmptyState } from "@/components/table-empty-state"
 import { formatAcademicYear, formatNaira, ordinal } from "@/lib/formatters"
-import { paymentStatusBadge } from "@/lib/payment-status"
+import { NAME_MISMATCH_BADGE, NAME_MISMATCH_TITLE, paymentStatusBadge } from "@/lib/payment-status"
 import {
   anyRunInProgress,
   rereadAfterRefresh,
@@ -80,11 +82,21 @@ const PAYMENT_FILTERS: readonly FilterKey[] = ["cohort", "term", "year", "lga", 
 type PaymentRecord = Awaited<ReturnType<typeof getTermAverages>>["results"][number]
 
 // Where a student's payment for the term is, as the tabs sort them.
-type RowStatus = "not_sent" | "queued" | "in_flight" | "unknown" | "awaiting_bank" | "failed" | "paid"
+type RowStatus =
+  | "not_sent"
+  | "name_mismatch"
+  | "queued"
+  | "in_flight"
+  | "unknown"
+  | "awaiting_bank"
+  | "failed"
+  | "paid"
 
 // Tab names; each row's own badge keeps the bank's status word.
 const TAB_LABEL: Record<RowStatus, string> = {
   not_sent: "Not sent",
+  // Set aside on Payments › Names: Disburse leaves these out.
+  name_mismatch: "Name mismatch",
   queued: "Queued",
   in_flight: "In flight",
   unknown: "Unknown",
@@ -95,7 +107,7 @@ const TAB_LABEL: Record<RowStatus, string> = {
 
 // Tabs in the order money moves; Failed and Paid always show, the rest only
 // when someone is in them.
-const TAB_ORDER: RowStatus[] = ["not_sent", "queued", "in_flight", "unknown", "awaiting_bank", "failed", "paid"]
+const TAB_ORDER: RowStatus[] = ["not_sent", "name_mismatch", "queued", "in_flight", "unknown", "awaiting_bank", "failed", "paid"]
 const ALWAYS_SHOWN: RowStatus[] = ["failed", "paid"]
 
 const DISMISSED_KEY = "payments-dismissed-run"
@@ -115,98 +127,6 @@ function writeDismissed(runId: number) {
   } catch {
     // Private window or blocked storage: it is dismissed for this visit only.
   }
-}
-
-/** A cohort or term picked from a row of segments; picking the chosen one clears it. */
-function Segments({
-  items,
-  value,
-  onPick,
-  label,
-}: {
-  items: string[]
-  value?: string
-  onPick: (value: string) => void
-  label: string
-}) {
-  return (
-    <div className="flex gap-0.5 rounded-[10px] bg-sidebar/5 p-[3px]" role="group" aria-label={label}>
-      {items.map((item) => {
-        const chosen = item === value
-        return (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={chosen}
-            title={chosen ? `Clear the ${label.toLowerCase()}` : undefined}
-            onClick={() => onPick(chosen ? "__clear__" : item)}
-            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[12.5px] font-semibold transition ${
-              chosen
-                ? "bg-white text-sidebar shadow-[0_2px_6px_rgb(75_63_214/0.16)]"
-                : "text-muted-foreground hover:text-sidebar"
-            }`}
-          >
-            {ordinal(item)}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-/** One dropdown of the scope bar: a small label over the chosen value. */
-function ScopeSelect({
-  placeholder,
-  noun,
-  items,
-  value,
-  onPick,
-  disabled,
-  format,
-}: {
-  placeholder: string
-  // How the choice reads in a sentence ("Choose an LGA", "Any school").
-  noun: string
-  items: string[]
-  value?: string
-  onPick: (value: string) => void
-  disabled?: boolean
-  format?: (value: string) => string
-}) {
-  return (
-    <Select
-      value={value ?? null}
-      onValueChange={(next) => next !== null && onPick(next)}
-      disabled={disabled || items.length === 0}
-    >
-      <SelectTrigger
-        aria-label={placeholder}
-        className="h-[30px] w-full min-w-0 gap-2 border-0 bg-transparent px-0 text-[13.5px] font-semibold text-sidebar-accent-foreground shadow-none focus-visible:ring-0 data-[placeholder]:font-medium data-[placeholder]:text-muted-foreground"
-      >
-        <SelectValue placeholder={`Choose ${noun}`}>
-          {value ? (format ? format(value) : value) : undefined}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="__clear__" className="text-muted-foreground">
-          Any {noun}
-        </SelectItem>
-        {items.map((item) => (
-          <SelectItem key={item} value={item}>
-            {format ? format(item) : item}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-}
-
-function ScopeLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mb-1 whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground/70">
-      {children}
-    </div>
-  )
 }
 
 function Toggle({ label, on, disabled, onToggle }: { label: string; on: boolean; disabled: boolean; onToggle: () => void }) {
@@ -374,6 +294,7 @@ export function NewPaymentsPage() {
   const totalCount = data?.count ?? 0
   const totalPages = data ? Math.ceil(totalCount / pageSize) : 0
   const summary = data?.summary
+  const mismatches = useNameMismatches(scopeParams, scopeReady)
   const termSelected = Boolean(filters.term)
   const selectedTerm = filters.term ? parseInt(filters.term, 10) : null
 
@@ -390,6 +311,8 @@ export function NewPaymentsPage() {
     if (status === "unknown") return "unknown"
     if (status === "awaiting_bank") return "awaiting_bank"
     if (status === "sending" || status === "submitted" || status === "processing") return "in_flight"
+    // Set aside on Payments › Names: not sent, and Disburse won't send it.
+    if (mismatches.has(record.id)) return "name_mismatch"
     // Not at the bank yet: queued while this school's payout is going out.
     return running && runIsHere ? "queued" : "not_sent"
   }
@@ -418,7 +341,9 @@ export function NewPaymentsPage() {
   // Only ever added to the strip: the school's progress reads the summary alone.
   const historic = useHistoricPayments(scopeParams, scopeReady)
   const failed = summary?.failed ?? 0
-  const notPaid = Math.max(students - successful, 0)
+  // Accounts set aside for their name are not paid, so not counted as to pay.
+  const heldForName = wholeScopeLoaded ? counts.name_mismatch : 0
+  const notPaid = Math.max(students - successful - heldForName, 0)
   const disburseLabel = !disbursementsOn
     ? "Disbursements paused"
     : !termSelected || !scopeParams.school
@@ -909,7 +834,10 @@ export function NewPaymentsPage() {
               ) : (
                 shownRecords.map((record) => {
                   const payment = paymentFor(record)
-                  const badge = paymentStatusBadge(payment)
+                  const badge =
+                    statuses.get(record.id) === "name_mismatch"
+                      ? NAME_MISMATCH_BADGE
+                      : paymentStatusBadge(payment)
                   const atBank = termSelected ? payment?.disbursement_account_name : null
                   return (
                     <TableRow key={record.id} className="border-border/30">
@@ -1005,7 +933,11 @@ export function NewPaymentsPage() {
                         <StatusBadge
                           variant={badge.variant}
                           label={badge.label}
-                          title={payment?.disbursement_reason ?? undefined}
+                          title={
+                            statuses.get(record.id) === "name_mismatch"
+                              ? NAME_MISMATCH_TITLE
+                              : (payment?.disbursement_reason ?? undefined)
+                          }
                         />
                         {statuses.get(record.id) === "failed" && payment?.disbursement_reason && (
                           <div className="mt-0.5 max-w-56 truncate text-[11.5px] text-red-600" title={payment.disbursement_reason}>

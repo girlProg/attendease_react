@@ -53,11 +53,12 @@ import { anyRunInProgress, rereadAfterRefresh } from "@/lib/payout-run"
 import { useColumnDownload } from "@/hooks/use-column-download"
 import { DisburseDialog } from "@/components/disburse-dialog"
 import { NameCheckGate } from "@/components/name-check-gate"
+import { useNameMismatches } from "@/hooks/use-name-mismatches"
 import { DownloadPdfButton } from "@/components/download-pdf-button"
 import { DisbursementSwitch } from "@/components/disbursement-switch"
 import { DisbursementStatusStrip } from "@/components/disbursement-status-strip"
 import { formatNaira, getTermLabel } from "@/lib/formatters"
-import { paymentStatusBadge } from "@/lib/payment-status"
+import { NAME_MISMATCH_BADGE, NAME_MISMATCH_TITLE, paymentStatusBadge } from "@/lib/payment-status"
 import type { Payee } from "@/types"
 
 const PAYMENT_FILTERS: readonly FilterKey[] = ["cohort", "term", "year", "lga", "school"]
@@ -68,6 +69,7 @@ export function PaymentsPage() {
   const { can } = useAuth()
   const { filters, setFilter, scope, options } = useAttendanceFilters()
   const { params: scopeParams, ready: scopeReady } = scope(PAYMENT_FILTERS)
+  const mismatches = useNameMismatches(scopeParams, scopeReady)
 
   const [appliedSearch, setAppliedSearch] = useState("")
   const { page, setPage, pageSize, handleRowsChange } = usePagination([appliedSearch, filters], 300)
@@ -561,12 +563,21 @@ export function PaymentsPage() {
                               </TableCell>
                               <TableCell className="text-center">
                                 {(() => {
-                                  const badge = paymentStatusBadge(payment)
+                                  // Set aside on Payments › Names and not sent.
+                                  const heldForName =
+                                    mismatches.has(record.id) &&
+                                    !payment?.disbursed &&
+                                    !payment?.disbursement_status
+                                  const badge = heldForName ? NAME_MISMATCH_BADGE : paymentStatusBadge(payment)
                                   return (
                                     <StatusBadge
                                       variant={badge.variant}
                                       label={badge.label}
-                                      title={payment?.disbursement_reason ?? undefined}
+                                      title={
+                                        heldForName
+                                          ? NAME_MISMATCH_TITLE
+                                          : (payment?.disbursement_reason ?? undefined)
+                                      }
                                     />
                                   )
                                 })()}

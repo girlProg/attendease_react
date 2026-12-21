@@ -13,6 +13,8 @@ const variantClasses = {
   submitted: "border border-indigo-200 bg-indigo-50 text-indigo-700",
   // The bank couldn't confirm it; held, never sent again, until it does.
   awaiting_bank: "border border-teal-200 bg-teal-50 text-teal-700",
+  // Set aside before sending: the bank's name isn't the name on record.
+  name_mismatch: "border border-rose-300 bg-rose-50 text-rose-700",
   // No transaction at all — dashed outline, deliberately quieter.
   muted: "border border-dashed border-slate-300 bg-white text-slate-500",
 } as const

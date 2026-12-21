@@ -85,6 +85,12 @@ export const decideAllPayeeNames = (scope: NameScope, which: BulkDecision, note 
 export const getPayeeNameSummary = (scope: NameScope) =>
   api.get<PayeeNameSummary>("/payee-names/summary/", { params: scope }).then((response) => response.data)
 
+/** The students whose account is set aside (none while the check is off). */
+export const getSetAsideNames = (scope: NameScope) =>
+  api
+    .get<{ required: boolean; students: number[] }>("/payee-names/set-aside/", { params: scope })
+    .then((response) => response.data)
+
 /** Look up the accounts of this scope that have no answer yet (in the background). */
 export const checkPayeeNames = (scope: NameScope, again: boolean) =>
   api.post("/payee-names/check/", { ...scope, again })
