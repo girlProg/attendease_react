@@ -11,7 +11,9 @@ import {
   getPictureCopy,
   savePictureOptions,
   startPictureCopy,
+  startPictureSearch,
   stopPictureCopy,
+  stopPictureSearch,
   tryPictureOptions,
   type PictureCopyRun,
   type PictureCopyState,
@@ -66,7 +68,9 @@ export function PictureSettingsPage() {
     queryKey: QUERY_KEY,
     queryFn: getPictureCopy,
     refetchInterval: (query) =>
-      query.state.data?.run?.in_progress ? WHILE_COPYING_MS : OTHERWISE_MS,
+      query.state.data?.run?.in_progress || query.state.data?.search?.in_progress
+        ? WHILE_COPYING_MS
+        : OTHERWISE_MS,
   })
 
   if (state.isError) return <QueryError />
@@ -74,6 +78,7 @@ export function PictureSettingsPage() {
   return (
     <div className="space-y-5">
       <SummarySection state={state.data} />
+      <SearchSection state={state.data} />
       <CopySection state={state.data} />
       <OptionsSection key={state.data.options.updated_at ?? "new"} state={state.data} />
     </div>
@@ -119,6 +124,8 @@ function SummarySection({ state }: { state: PictureCopyState }) {
               <p className="text-sm text-muted-foreground">
                 {figures.left.toLocaleString()} left on Kobo
                 {figures.refused > 0 && ` · ${figures.refused.toLocaleString()} Kobo refused`}
+                {figures.found_on_kobo > 0 &&
+                  ` · ${figures.found_on_kobo.toLocaleString()} found on Kobo again`}
                 {summary.used_bytes[kind] > 0 && ` · ${size(summary.used_bytes[kind])}`}
               </p>
             </div>
@@ -140,6 +147,137 @@ function SummarySection({ state }: { state: PictureCopyState }) {
             Download the list
           </Button>
         </div>
+      )}
+    </section>
+  )
+}
+
+/**
+ * Older links stop working when Kobo changes its addresses. A search reads
+ * every form the Kobo accounts hold and finds each picture again by its file
+ * name, so the copy below can fetch it, and each student gets their Kobo ID.
+ */
+function SearchSection({ state }: { state: PictureCopyState }) {
+  const queryClient = useQueryClient()
+  const { search } = state
+  const start = useMutation({
+    mutationFn: startPictureSearch,
+    onSuccess: (newState) => queryClient.setQueryData(QUERY_KEY, newState),
+  })
+  const stop = useMutation({
+    mutationFn: stopPictureSearch,
+    onSuccess: (newState) => queryClient.setQueryData(QUERY_KEY, newState),
+  })
+  const inProgress = Boolean(search?.in_progress)
+  const formsRead = search?.forms.filter((form) => form.done).length ?? 0
+  const submissions = search?.forms.reduce((sum, form) => sum + form.submissions, 0) ?? 0
+  const read = search?.forms.reduce((sum, form) => sum + form.read, 0) ?? 0
+  const found = (outcome: "found" | "ambiguous") =>
+    state.choices.kinds.reduce((sum, kind) => sum + (search?.counts[kind]?.[outcome] ?? 0), 0)
+  const heading = search && {
+    queued: "Starting the search…",
+    running: search.forms.length ? "Reading the forms on Kobo" : "Asking Kobo for its forms…",
+    stopping: "Stopping…",
+    stopped: "The last search was stopped",
+    finished: "The last search finished",
+  }[search.status]
+
+  return (
+    <section className="space-y-4 rounded-2xl border bg-white p-5">
+      <h2 className="font-semibold">Find the pictures on Kobo</h2>
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <Info className="mt-0.5 size-4 shrink-0" />
+        Kobo has changed where it keeps older pictures, so their saved links no longer open. This
+        reads every form in your Kobo accounts and finds each picture again by its file name. The
+        copy below then fetches it from there, and each student is given their Kobo form and
+        submission ID. Run it before copying; it can be run again at any time.
+      </p>
+      {search && (
+        <div className="space-y-3 rounded-xl border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">{heading}</p>
+              <p className="text-sm text-muted-foreground">
+                Started {new Date(search.started_at).toLocaleString()}
+                {search.started_by ? ` by ${search.started_by}` : ""}
+              </p>
+            </div>
+            {(search.status === "queued" || search.status === "running") && (
+              <Button variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>
+                Stop
+              </Button>
+            )}
+          </div>
+          {search.note && (
+            <p className="flex items-center gap-2 text-sm text-destructive">
+              <AlertCircle className="size-4" />
+              {search.note}
+            </p>
+          )}
+          {search.forms.length > 0 && (
+            <>
+              <Bar done={read} total={submissions} />
+              <p className="text-sm">
+                {formsRead} of {search.forms.length} forms read · {read.toLocaleString()} of{" "}
+                {submissions.toLocaleString()} submissions · {found("found").toLocaleString()}{" "}
+                pictures found
+                {found("ambiguous") > 0 &&
+                  ` · ${found("ambiguous").toLocaleString()} left out (the same file name in two submissions)`}
+                {search.status === "finished" &&
+                  ` · ${search.students_linked.toLocaleString()} students given their Kobo ID`}
+              </p>
+              {inProgress && (
+                <p className="text-sm text-muted-foreground">
+                  You can leave this page; the search carries on.
+                </p>
+              )}
+              <div className="max-h-64 overflow-y-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-muted text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Form</th>
+                      <th className="px-3 py-2 text-right font-medium">Read</th>
+                      <th className="px-3 py-2 text-right font-medium">Pictures found</th>
+                      <th className="px-3 py-2 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {search.forms.map((form) => (
+                      <tr key={form.uid} className="border-t">
+                        <td className="px-3 py-2">{form.name || form.uid}</td>
+                        <td className="px-3 py-2 text-right">
+                          {form.read.toLocaleString()} of {form.submissions.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2 text-right">{form.found.toLocaleString()}</td>
+                        <td className="px-3 py-2">
+                          {form.error ? (
+                            <span className="text-destructive">{form.error}</span>
+                          ) : form.done ? (
+                            "Read"
+                          ) : form.read > 0 ? (
+                            "Reading…"
+                          ) : (
+                            "Waiting"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {start.isError && (
+        <p className="text-sm text-destructive">
+          {errorText(start.error, "The search could not be started.")}
+        </p>
+      )}
+      {!inProgress && (
+        <Button disabled={start.isPending} onClick={() => start.mutate()}>
+          {search ? "Search again" : "Find the pictures"}
+        </Button>
       )}
     </section>
   )

@@ -29,6 +29,32 @@ export interface PictureKindSummary {
   copied: number
   left: number
   refused: number
+  // Pictures a search found on Kobo again, whatever their saved link.
+  found_on_kobo: number
+}
+
+// One pass over every form the Kobo accounts hold, matching pictures to
+// records by file name. Form names and counts only.
+export interface KoboPictureSearch {
+  id: number
+  status: "queued" | "running" | "stopping" | "stopped" | "finished"
+  in_progress: boolean
+  forms: {
+    uid: string
+    name: string
+    submissions: number
+    read: number
+    found: number
+    done: boolean
+    error: string
+  }[]
+  counts: Record<string, { found: number; ambiguous: number }>
+  students_linked: number
+  note: string
+  started_at: string
+  updated_at: string
+  finished_at: string | null
+  started_by: string | null
 }
 
 export interface PictureCopyRun {
@@ -65,6 +91,7 @@ export interface PictureCopyState {
     disk_bytes: number
   }
   run: PictureCopyRun | null
+  search: KoboPictureSearch | null
 }
 
 export interface PicturePreview {
@@ -92,6 +119,12 @@ export const startPictureCopy = (copy: {
 
 export const stopPictureCopy = () =>
   api.post<PictureCopyState>("/picture-copy/stop/").then((response) => response.data)
+
+export const startPictureSearch = () =>
+  api.post<PictureCopyState>("/picture-copy/find/").then((response) => response.data)
+
+export const stopPictureSearch = () =>
+  api.post<PictureCopyState>("/picture-copy/find/stop/").then((response) => response.data)
 
 // Fetches a few real pictures and shows them; nothing is saved.
 export const tryPictureOptions = (options: {
