@@ -120,6 +120,24 @@ export const startPictureCopy = (copy: {
 export const stopPictureCopy = () =>
   api.post<PictureCopyState>("/picture-copy/stop/").then((response) => response.data)
 
+// One of the newest copies: whose picture it is, and what was saved.
+export interface CopiedPicture {
+  kind: PictureKind
+  id: number
+  student: string
+  beneficiary_id: string
+  cohort: string
+  bytes: number
+  width: number
+  height: number
+  format: string
+}
+
+export const getLatestCopies = () =>
+  api
+    .get<{ copies: CopiedPicture[] }>("/picture-copy/latest/")
+    .then((response) => response.data.copies)
+
 export const startPictureSearch = () =>
   api.post<PictureCopyState>("/picture-copy/find/").then((response) => response.data)
 

@@ -6,8 +6,11 @@ import { Button } from "@workspace/ui/components/button"
 import { QueryError } from "@/components/query-error"
 import { useLogVisit } from "@/hooks/use-log-visit"
 import { getCohorts } from "@/api/attendance"
+import { Dialog, DialogPopup, DialogTitle } from "@workspace/ui/components/dialog"
+import { useProtectedImage } from "@/hooks/use-protected-image"
 import {
   downloadRefusedPictures,
+  getLatestCopies,
   getPictureCopy,
   savePictureOptions,
   startPictureCopy,
@@ -15,6 +18,7 @@ import {
   stopPictureCopy,
   stopPictureSearch,
   tryPictureOptions,
+  type CopiedPicture,
   type PictureCopyRun,
   type PictureCopyState,
   type PictureFormat,
@@ -80,6 +84,7 @@ export function PictureSettingsPage() {
       <SummarySection state={state.data} />
       <SearchSection state={state.data} />
       <CopySection state={state.data} />
+      <LatestSection state={state.data} />
       <OptionsSection key={state.data.options.updated_at ?? "new"} state={state.data} />
     </div>
   )
@@ -456,6 +461,101 @@ function CopySection({ state }: { state: PictureCopyState }) {
           </Button>
         </div>
       )}
+    </section>
+  )
+}
+
+const KIND_LABELS: Record<PictureKind, string> = {
+  student: "Student photo",
+  caregiver: "Caregiver photo",
+  consent: "Consent form",
+}
+
+/** A saved copy, fetched with the sign-in; `bytes` refetches one copied again. */
+function useCopiedPicture(copy: CopiedPicture) {
+  return useProtectedImage("/picture-copy/picture/", true, {
+    kind: copy.kind,
+    id: String(copy.id),
+    saved: String(copy.bytes),
+  })
+}
+
+function saved(copy: CopiedPicture): string {
+  return `${copy.width} × ${copy.height} · ${size(copy.bytes)} · ${copy.format}`
+}
+
+function CopyTile({ copy, onOpen }: { copy: CopiedPicture; onOpen: () => void }) {
+  const picture = useCopiedPicture(copy)
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="overflow-hidden rounded-xl border text-left hover:border-foreground"
+    >
+      <div className="flex aspect-square items-center justify-center bg-muted">
+        {picture.data ? (
+          <img src={picture.data} alt="" className="size-full object-cover" />
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            {picture.isError ? "Could not be opened" : "Loading…"}
+          </span>
+        )}
+      </div>
+      <div className="space-y-0.5 p-2 text-xs">
+        <p className="truncate font-medium">{copy.student}</p>
+        <p className="text-muted-foreground">
+          {copy.beneficiary_id} · {KIND_LABELS[copy.kind]}
+        </p>
+        <p className="text-muted-foreground">{saved(copy)}</p>
+      </div>
+    </button>
+  )
+}
+
+function CopyDialog({ copy, onClose }: { copy: CopiedPicture; onClose: () => void }) {
+  const picture = useCopiedPicture(copy)
+  return (
+    <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
+      <DialogPopup className="max-h-[95vh] max-w-5xl overflow-y-auto">
+        <DialogTitle>
+          {copy.student} · {KIND_LABELS[copy.kind]}
+        </DialogTitle>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {copy.beneficiary_id} · {copy.cohort} · saved as {saved(copy)}
+        </p>
+        {/* Shown at its own size, not stretched, so what you see is what was saved. */}
+        <div className="mt-4 overflow-auto rounded-lg border bg-muted">
+          {picture.data && <img src={picture.data} alt="" className="mx-auto max-w-none" />}
+        </div>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+/** The newest copies, as saved on this server, to judge how they came out. */
+function LatestSection({ state }: { state: PictureCopyState }) {
+  const [open, setOpen] = useState<CopiedPicture | null>(null)
+  const copied = state.run ? count(state.run, "downloaded") : 0
+  const latest = useQuery({
+    // Asked again as a copy brings more in.
+    queryKey: [...QUERY_KEY, "latest", state.run?.id, copied],
+    queryFn: getLatestCopies,
+    placeholderData: (previous) => previous,
+  })
+  if (!latest.data?.length) return null
+  return (
+    <section className="space-y-4 rounded-2xl border bg-white p-5">
+      <h2 className="font-semibold">Latest copies</h2>
+      <p className="text-sm text-muted-foreground">
+        The last {latest.data.length} pictures copied, exactly as they are saved here. Click one
+        to see it at its full size.
+      </p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {latest.data.map((copy) => (
+          <CopyTile key={`${copy.kind}-${copy.id}`} copy={copy} onOpen={() => setOpen(copy)} />
+        ))}
+      </div>
+      {open && <CopyDialog copy={open} onClose={() => setOpen(null)} />}
     </section>
   )
 }
