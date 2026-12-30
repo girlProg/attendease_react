@@ -1,0 +1,538 @@
+import { useState } from "react"
+import { AlertCircle, Info } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { Button } from "@workspace/ui/components/button"
+import { QueryError } from "@/components/query-error"
+import { useLogVisit } from "@/hooks/use-log-visit"
+import { getCohorts } from "@/api/attendance"
+import {
+  downloadRefusedPictures,
+  getPictureCopy,
+  savePictureOptions,
+  startPictureCopy,
+  stopPictureCopy,
+  tryPictureOptions,
+  type PictureCopyRun,
+  type PictureCopyState,
+  type PictureFormat,
+  type PictureKind,
+  type PictureOptionChanges,
+  type PictureOutcome,
+} from "@/api/picture-copy"
+
+const QUERY_KEY = ["picture-copy"]
+const WHILE_COPYING_MS = 3000
+const OTHERWISE_MS = 20000
+const OUTCOMES: PictureOutcome[] = ["downloaded", "failed", "refused", "skipped"]
+
+const KIND_NAMES: Record<PictureKind, string> = {
+  student: "Student photos",
+  caregiver: "Caregiver photos",
+  consent: "Consent forms",
+}
+
+function size(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
+  return `${Math.round(bytes / 1e3)} KB`
+}
+
+function duration(seconds: number): string {
+  if (seconds < 90) return "about a minute"
+  if (seconds < 5400) return `about ${Math.round(seconds / 60)} minutes`
+  return `about ${(seconds / 3600).toFixed(1)} hours`
+}
+
+function errorText(error: unknown, fallback: string): string {
+  const data = (error as { response?: { data?: unknown } })?.response?.data
+  if (data && typeof data === "object") {
+    const first = Object.values(data as Record<string, unknown>)[0]
+    if (Array.isArray(first) && typeof first[0] === "string") return first[0]
+    if (typeof first === "string") return first
+  }
+  return fallback
+}
+
+/**
+ * The forms' pictures (student, caregiver, signed consent form) copied from
+ * Kobo onto this server: how many are here, how they are saved, and the copy
+ * in progress. Superusers only; starting, stopping and changing the options
+ * go to the activity log.
+ */
+export function PictureSettingsPage() {
+  useLogVisit("Settings", "Visited Picture Settings")
+  const state = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: getPictureCopy,
+    refetchInterval: (query) =>
+      query.state.data?.run?.in_progress ? WHILE_COPYING_MS : OTHERWISE_MS,
+  })
+
+  if (state.isError) return <QueryError />
+  if (!state.data) return null
+  return (
+    <div className="space-y-5">
+      <SummarySection state={state.data} />
+      <CopySection state={state.data} />
+      <OptionsSection key={state.data.options.updated_at ?? "new"} state={state.data} />
+    </div>
+  )
+}
+
+function Bar({ done, total }: { done: number; total: number }) {
+  const percent = total ? Math.min(100, (done / total) * 100) : 0
+  return (
+    <div
+      className="h-2 w-full overflow-hidden rounded-full bg-muted"
+      role="progressbar"
+      aria-valuenow={Math.round(percent)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${percent}%` }} />
+    </div>
+  )
+}
+
+function SummarySection({ state }: { state: PictureCopyState }) {
+  const { summary } = state
+  const refused = state.choices.kinds.reduce((sum, kind) => sum + summary.kinds[kind].refused, 0)
+
+  return (
+    <section className="space-y-4 rounded-2xl border bg-white p-5">
+      <h2 className="font-semibold">Pictures on this server</h2>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {state.choices.kinds.map((kind) => {
+          const figures = summary.kinds[kind]
+          return (
+            <div key={kind} className="space-y-2 rounded-xl border p-4">
+              <p className="text-sm text-muted-foreground">{KIND_NAMES[kind]}</p>
+              <p className="text-2xl font-bold">
+                {figures.copied.toLocaleString()}
+                <span className="text-sm font-normal text-muted-foreground">
+                  {" "}
+                  of {figures.linked.toLocaleString()} copied
+                </span>
+              </p>
+              <Bar done={figures.copied} total={figures.linked} />
+              <p className="text-sm text-muted-foreground">
+                {figures.left.toLocaleString()} left on Kobo
+                {figures.refused > 0 && ` · ${figures.refused.toLocaleString()} Kobo refused`}
+                {summary.used_bytes[kind] > 0 && ` · ${size(summary.used_bytes[kind])}`}
+              </p>
+            </div>
+          )
+        })}
+      </div>
+      <p className="text-sm">
+        The pictures use {size(summary.used_total_bytes)}. {size(summary.free_bytes)} is free on
+        this server, of {size(summary.disk_bytes)}. Space is measured once a minute.
+      </p>
+      {refused > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="flex items-center gap-2 text-sm text-destructive">
+            <AlertCircle className="size-4" />
+            Kobo refused {refused.toLocaleString()} pictures: they are in a Kobo account not added
+            here, or were deleted on Kobo.
+          </p>
+          <Button variant="outline" onClick={() => downloadRefusedPictures()}>
+            Download the list
+          </Button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function done(run: PictureCopyRun): number {
+  return run.kinds.reduce(
+    (sum, kind) => sum + OUTCOMES.reduce((inner, outcome) => inner + run.counts[kind][outcome], 0),
+    0
+  )
+}
+
+function count(run: PictureCopyRun, outcome: PictureOutcome): number {
+  return run.kinds.reduce((sum, kind) => sum + run.counts[kind][outcome], 0)
+}
+
+function RunCard({ run }: { run: PictureCopyRun }) {
+  const queryClient = useQueryClient()
+  const stop = useMutation({
+    mutationFn: stopPictureCopy,
+    onSuccess: (state) => queryClient.setQueryData(QUERY_KEY, state),
+  })
+  const total = run.kinds.reduce((sum, kind) => sum + run.totals[kind], 0)
+  const finished = done(run)
+  const seconds =
+    (new Date(run.finished_at ?? run.updated_at).getTime() - new Date(run.started_at).getTime()) /
+    1000
+  const each = finished && seconds > 0 ? seconds / finished : 0
+  const heading = {
+    queued: "Starting the copy…",
+    running: "Copying pictures",
+    stopping: "Stopping…",
+    stopped: "The last copy was stopped",
+    finished: "The last copy finished",
+  }[run.status]
+
+  return (
+    <div className="space-y-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-medium">{heading}</p>
+          <p className="text-sm text-muted-foreground">
+            {run.kinds.map((kind) => KIND_NAMES[kind]).join(", ")} ·{" "}
+            {run.cohort_name ? `Cohort ${run.cohort_name}` : "every cohort"}
+            {run.redo ? " · copying again what was already here" : ""} · started{" "}
+            {new Date(run.started_at).toLocaleString()}{" "}
+            {run.automatic ? "by the nightly copy" : run.started_by ? `by ${run.started_by}` : ""}
+          </p>
+        </div>
+        {(run.status === "queued" || run.status === "running") && (
+          <Button variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>
+            Stop
+          </Button>
+        )}
+      </div>
+      <Bar done={finished} total={total} />
+      <p className="text-sm">
+        {finished.toLocaleString()} of {total.toLocaleString()} ·{" "}
+        {count(run, "downloaded").toLocaleString()} copied ·{" "}
+        {count(run, "refused").toLocaleString()} Kobo refused ·{" "}
+        {count(run, "failed").toLocaleString()} failed
+        {count(run, "skipped") > 0 && ` · ${count(run, "skipped").toLocaleString()} empty`}
+      </p>
+      {run.in_progress && each > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {Math.round(60 / each).toLocaleString()} a minute · {duration((total - finished) * each)}{" "}
+          left. You can leave this page; the copy carries on.
+        </p>
+      )}
+      {!run.in_progress && count(run, "failed") > 0 && (
+        <p className="text-sm text-muted-foreground">
+          A failed picture is usually Kobo being slow. Start the copy again and it is tried again.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function CopySection({ state }: { state: PictureCopyState }) {
+  const queryClient = useQueryClient()
+  const cohorts = useQuery({ queryKey: ["cohorts"], queryFn: getCohorts })
+  const [kinds, setKinds] = useState<PictureKind[]>(state.choices.kinds)
+  const [cohort, setCohort] = useState("")
+  const [redo, setRedo] = useState(false)
+  const start = useMutation({
+    mutationFn: () =>
+      startPictureCopy({ kinds, cohort: cohort ? Number(cohort) : null, redo }),
+    onSuccess: (newState) => queryClient.setQueryData(QUERY_KEY, newState),
+  })
+  const inProgress = Boolean(state.run?.in_progress)
+
+  return (
+    <section className="space-y-4 rounded-2xl border bg-white p-5">
+      <h2 className="font-semibold">Copy from Kobo</h2>
+      {state.run && <RunCard run={state.run} />}
+      {!inProgress && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {state.choices.kinds.map((kind) => (
+              <label key={kind} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={kinds.includes(kind)}
+                  onChange={(event) =>
+                    setKinds(
+                      event.target.checked
+                        ? [...kinds, kind]
+                        : kinds.filter((chosen) => chosen !== kind)
+                    )
+                  }
+                />
+                {KIND_NAMES[kind]}
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <label className="flex items-center gap-2 text-sm">
+              Cohort
+              <select
+                aria-label="Cohort"
+                className="h-10 rounded-lg border bg-white px-3 text-sm"
+                value={cohort}
+                onChange={(event) => setCohort(event.target.value)}
+              >
+                <option value="">Every cohort</option>
+                {cohorts.data?.map((item) => (
+                  <option key={item.id} value={String(item.id)}>
+                    Cohort {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={redo}
+                onChange={(event) => setRedo(event.target.checked)}
+              />
+              Copy again the ones already here, with the options below
+            </label>
+          </div>
+          {redo && (
+            <p className="flex items-start gap-2 text-sm text-muted-foreground">
+              <Info className="mt-0.5 size-4 shrink-0" />
+              Each picture is fetched from Kobo again, so nothing is squeezed twice. A picture Kobo
+              no longer has keeps the copy already here.
+            </p>
+          )}
+          {start.isError && (
+            <p className="text-sm text-destructive">
+              {errorText(start.error, "The copy could not be started.")}
+            </p>
+          )}
+          <Button disabled={kinds.length === 0 || start.isPending} onClick={() => start.mutate()}>
+            Start copying
+          </Button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SizeChoice({
+  label,
+  value,
+  sizes,
+  onChange,
+}: {
+  label: string
+  value: number | null
+  sizes: number[]
+  onChange: (value: number | null) => void
+}) {
+  return (
+    <label className="space-y-1 text-sm">
+      <span className="block text-xs text-muted-foreground">{label}</span>
+      <select
+        aria-label={label}
+        className="h-10 w-full rounded-lg border bg-white px-3 text-sm"
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value ? Number(event.target.value) : null)}
+      >
+        <option value="">As they arrive</option>
+        {sizes.map((pixels) => (
+          <option key={pixels} value={pixels}>
+            {pixels} pixels
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+function QualityChoice({
+  label,
+  value,
+  lowest,
+  highest,
+  onChange,
+}: {
+  label: string
+  value: number
+  lowest: number
+  highest: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <label className="space-y-1 text-sm">
+      <span className="block text-xs text-muted-foreground">
+        {label}: {value}
+      </span>
+      <input
+        type="range"
+        aria-label={label}
+        className="h-10 w-full"
+        min={lowest}
+        max={highest}
+        step={5}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+    </label>
+  )
+}
+
+function OptionsSection({ state }: { state: PictureCopyState }) {
+  const queryClient = useQueryClient()
+  const { choices } = state
+  const [draft, setDraft] = useState<Required<PictureOptionChanges>>({
+    format: state.options.format,
+    longest_side: state.options.longest_side,
+    quality: state.options.quality,
+    consent_separate: state.options.consent_separate,
+    consent_longest_side: state.options.consent_longest_side,
+    consent_quality: state.options.consent_quality,
+    nightly: state.options.nightly,
+  })
+  const [tryKind, setTryKind] = useState<PictureKind>("student")
+  const change = (changes: PictureOptionChanges) => setDraft({ ...draft, ...changes })
+  const unsaved = (Object.keys(draft) as (keyof typeof draft)[]).some(
+    (field) => draft[field] !== state.options[field]
+  )
+  const webp = draft.format === "webp"
+  const ownConsent = tryKind === "consent" && draft.consent_separate
+  const save = useMutation({
+    mutationFn: () => savePictureOptions(draft),
+    onSuccess: (newState) => queryClient.setQueryData(QUERY_KEY, newState),
+  })
+  const preview = useMutation({
+    mutationFn: () =>
+      tryPictureOptions({
+        kind: tryKind,
+        format: draft.format,
+        longest_side: ownConsent ? draft.consent_longest_side : draft.longest_side,
+        quality: ownConsent ? draft.consent_quality : draft.quality,
+      }),
+  })
+
+  return (
+    <section className="space-y-4 rounded-2xl border bg-white p-5">
+      <h2 className="font-semibold">How pictures are saved</h2>
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <Info className="mt-0.5 size-4 shrink-0" />
+        These apply to pictures copied from now on. A picture is never made larger than it arrives.
+        Lower quality and a smaller size take less space; try them on real pictures before saving.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="space-y-1 text-sm">
+          <span className="block text-xs text-muted-foreground">Format</span>
+          <select
+            aria-label="Format"
+            className="h-10 w-full rounded-lg border bg-white px-3 text-sm"
+            value={draft.format}
+            onChange={(event) => change({ format: event.target.value as PictureFormat })}
+          >
+            <option value="webp">WebP (smaller)</option>
+            <option value="original">As they come from Kobo</option>
+          </select>
+        </label>
+        {webp && (
+          <>
+            <SizeChoice
+              label="Largest size"
+              value={draft.longest_side}
+              sizes={choices.longest_sides}
+              onChange={(longest_side) => change({ longest_side })}
+            />
+            <QualityChoice
+              label="Quality"
+              value={draft.quality}
+              lowest={choices.lowest_quality}
+              highest={choices.highest_quality}
+              onChange={(quality) => change({ quality })}
+            />
+          </>
+        )}
+      </div>
+      {webp && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={draft.consent_separate}
+            onChange={(event) => change({ consent_separate: event.target.checked })}
+          />
+          Consent forms have their own setting, so the writing stays sharp
+        </label>
+      )}
+      {webp && draft.consent_separate && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <SizeChoice
+            label="Consent form largest size"
+            value={draft.consent_longest_side}
+            sizes={choices.longest_sides}
+            onChange={(consent_longest_side) => change({ consent_longest_side })}
+          />
+          <QualityChoice
+            label="Consent form quality"
+            value={draft.consent_quality}
+            lowest={choices.lowest_quality}
+            highest={choices.highest_quality}
+            onChange={(consent_quality) => change({ consent_quality })}
+          />
+        </div>
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={draft.nightly}
+          onChange={(event) => change({ nightly: event.target.checked })}
+        />
+        Copy the pictures of new students every night
+      </label>
+      {save.isError && (
+        <p className="text-sm text-destructive">
+          {errorText(save.error, "The options could not be saved.")}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button disabled={!unsaved || save.isPending} onClick={() => save.mutate()}>
+          Save
+        </Button>
+        <select
+          aria-label="Pictures to try on"
+          className="h-10 rounded-lg border bg-white px-3 text-sm"
+          value={tryKind}
+          onChange={(event) => setTryKind(event.target.value as PictureKind)}
+        >
+          {choices.kinds.map((kind) => (
+            <option key={kind} value={kind}>
+              {KIND_NAMES[kind]}
+            </option>
+          ))}
+        </select>
+        <Button variant="outline" disabled={preview.isPending} onClick={() => preview.mutate()}>
+          {preview.isPending ? "Fetching from Kobo…" : "Try on real pictures"}
+        </Button>
+        {state.options.updated_by && (
+          <p className="text-sm text-muted-foreground">
+            Last changed by {state.options.updated_by}
+          </p>
+        )}
+      </div>
+      {preview.isError && (
+        <p className="text-sm text-destructive">
+          {errorText(preview.error, "The pictures could not be fetched.")}
+        </p>
+      )}
+      {preview.data && (
+        <div className="space-y-3 rounded-xl border p-4">
+          <p className="text-sm">
+            About {size(preview.data.average_after_bytes)} a picture, so{" "}
+            {size(preview.data.estimated_total_bytes)} for all{" "}
+            {preview.data.linked.toLocaleString()} {KIND_NAMES[preview.data.kind].toLowerCase()}.
+            Nothing was saved.
+          </p>
+          {preview.data.pictures.map((picture, index) => (
+            <div key={index} className="grid gap-3 sm:grid-cols-2">
+              <figure className="space-y-1">
+                <img src={picture.before} alt="As it came from Kobo" className="w-full rounded-lg" />
+                <figcaption className="text-xs text-muted-foreground">
+                  From Kobo · {size(picture.before_bytes)}
+                </figcaption>
+              </figure>
+              <figure className="space-y-1">
+                <img src={picture.after} alt="As it would be saved" className="w-full rounded-lg" />
+                <figcaption className="text-xs text-muted-foreground">
+                  As saved · {size(picture.after_bytes)}
+                </figcaption>
+              </figure>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}

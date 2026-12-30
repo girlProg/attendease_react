@@ -34,6 +34,7 @@ import { SettingsLayout } from "@/pages/settings"
 import { CohortSettingsPage } from "@/pages/settings/cohorts"
 import { DisplaySettingsPage } from "@/pages/settings/display"
 import { KoboSettingsPage } from "@/pages/settings/kobo"
+import { PictureSettingsPage } from "@/pages/settings/pictures"
 import { KoboEnrolmentsPage } from "@/pages/kobo-enrolments"
 import { KoboReviewPage } from "@/pages/kobo-review"
 import { MeStatsSettingsPage } from "@/pages/settings/me-stats"
@@ -73,6 +74,7 @@ export function App() {
               <Route path="cohorts" element={<CohortSettingsPage />} />
               <Route path="me-stats" element={<MeStatsSettingsPage />} />
               <Route path="kobo" element={<KoboSettingsPage />} />
+              <Route path="pictures" element={<PictureSettingsPage />} />
               <Route path="display" element={<DisplaySettingsPage />} />
             </Route>
           </Route>

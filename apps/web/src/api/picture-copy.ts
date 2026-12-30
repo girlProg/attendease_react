@@ -1,0 +1,102 @@
+import { api } from "@/lib/api"
+import { downloadFile } from "@/lib/blob-download"
+
+// Settings > Pictures (superusers): copying the forms' pictures from Kobo onto
+// this server, how they are saved, and the copy in progress.
+export type PictureKind = "student" | "caregiver" | "consent"
+export type PictureFormat = "webp" | "original"
+export type PictureOutcome = "downloaded" | "failed" | "refused" | "skipped"
+
+export interface PictureOptions {
+  format: PictureFormat
+  // null keeps the size a picture arrives at.
+  longest_side: number | null
+  quality: number
+  consent_separate: boolean
+  consent_longest_side: number | null
+  consent_quality: number
+  nightly: boolean
+  updated_at: string | null
+  updated_by: string | null
+}
+
+export type PictureOptionChanges = Partial<
+  Omit<PictureOptions, "updated_at" | "updated_by">
+>
+
+export interface PictureKindSummary {
+  linked: number
+  copied: number
+  left: number
+  refused: number
+}
+
+export interface PictureCopyRun {
+  id: number
+  status: "queued" | "running" | "stopping" | "stopped" | "finished"
+  in_progress: boolean
+  kinds: PictureKind[]
+  cohort: number | null
+  cohort_name: string | null
+  redo: boolean
+  automatic: boolean
+  totals: Record<string, number>
+  counts: Record<string, Record<PictureOutcome, number>>
+  started_at: string
+  updated_at: string
+  finished_at: string | null
+  started_by: string | null
+}
+
+export interface PictureCopyState {
+  options: PictureOptions
+  choices: {
+    longest_sides: number[]
+    lowest_quality: number
+    highest_quality: number
+    kinds: PictureKind[]
+  }
+  summary: {
+    kinds: Record<PictureKind, PictureKindSummary>
+    used_bytes: Record<PictureKind, number>
+    used_total_bytes: number
+    free_bytes: number
+    disk_bytes: number
+  }
+  run: PictureCopyRun | null
+}
+
+export interface PicturePreview {
+  kind: PictureKind
+  // Each picture as it came from Kobo and as it would be saved.
+  pictures: { before_bytes: number; after_bytes: number; before: string; after: string }[]
+  average_after_bytes: number
+  linked: number
+  estimated_total_bytes: number
+}
+
+export const getPictureCopy = () =>
+  api.get<PictureCopyState>("/picture-copy/").then((response) => response.data)
+
+export const savePictureOptions = (changes: PictureOptionChanges) =>
+  api.put<PictureCopyState>("/picture-copy/", changes).then((response) => response.data)
+
+export const startPictureCopy = (copy: {
+  kinds: PictureKind[]
+  cohort: number | null
+  redo: boolean
+}) => api.post<PictureCopyState>("/picture-copy/start/", copy).then((response) => response.data)
+
+export const stopPictureCopy = () =>
+  api.post<PictureCopyState>("/picture-copy/stop/").then((response) => response.data)
+
+// Fetches a few real pictures and shows them; nothing is saved.
+export const tryPictureOptions = (options: {
+  kind: PictureKind
+  format: PictureFormat
+  longest_side: number | null
+  quality: number
+}) => api.post<PicturePreview>("/picture-copy/preview/", options).then((response) => response.data)
+
+export const downloadRefusedPictures = () =>
+  downloadFile("/picture-copy/refused/", "pictures-kobo-refused.csv")

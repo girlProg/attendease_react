@@ -11,6 +11,7 @@ const PAGES = [
   { label: "Cohorts", path: "/settings/cohorts", superuserOnly: true },
   { label: "M&E Stats", path: "/settings/me-stats", superuserOnly: true },
   { label: "Kobo", path: "/settings/kobo", superuserOnly: true },
+  { label: "Pictures", path: "/settings/pictures", superuserOnly: true },
   { label: "Display", path: "/settings/display", superuserOnly: true },
 ] as const
 
