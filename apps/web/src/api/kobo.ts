@@ -81,6 +81,32 @@ export const setKoboFormEnabled = (id: number, enabled: boolean) =>
 export const checkKoboFormNow = (id: number) =>
   api.post(`/kobo-forms/${id}/check/`).then((response) => response.data)
 
+// Settings > Kobo (superusers): the Kobo accounts the forms sit in. A token is
+// sent in and never comes back: only its last characters.
+export interface KoboAccount {
+  id: number
+  name: string
+  token_ending: string
+  updated_at: string
+  updated_by_name: string | null
+}
+
+export const getKoboAccounts = () =>
+  api.get<KoboAccount[]>("/kobo-accounts/").then((response) => response.data)
+
+// How many tokens the server's own settings file holds. They keep working.
+export const getKoboServerFileTokens = () =>
+  api.get<{ tokens: number }>("/kobo-accounts/server-file/").then((response) => response.data.tokens)
+
+export const addKoboAccount = (name: string, token: string) =>
+  api.post<KoboAccount>("/kobo-accounts/", { name, token }).then((response) => response.data)
+
+// Leave `token` out to keep the one saved.
+export const updateKoboAccount = (id: number, changes: { name?: string; token?: string }) =>
+  api.patch<KoboAccount>(`/kobo-accounts/${id}/`, changes).then((response) => response.data)
+
+export const deleteKoboAccount = (id: number) => api.delete(`/kobo-accounts/${id}/`)
+
 export const getHeldKoboSubmissions = (page: number, pageSize: number) =>
   api
     .get<PaginatedResponse<KoboSubmission>>("/kobo-submissions/", {

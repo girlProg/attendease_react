@@ -14,6 +14,7 @@ import {
 import { LabeledInput } from "@/components/form-fields"
 import { QueryError } from "@/components/query-error"
 import { useLogVisit } from "@/hooks/use-log-visit"
+import { KoboAccountsSection } from "@/pages/settings/kobo-accounts"
 import { getCohorts } from "@/api/attendance"
 import {
   addKoboForm,
@@ -44,17 +45,11 @@ export function KoboSettingsPage() {
 
   if (forms.isError) return <QueryError />
   if (!forms.data) return null
-  const noToken = forms.data.some((form) => !form.token_configured)
 
   return (
     <div className="space-y-5">
+      <KoboAccountsSection />
       <AddFormSection />
-      {noToken && (
-        <p className="flex items-center gap-2 text-sm text-destructive">
-          <AlertCircle className="size-4" />
-          This server has no Kobo token yet, so no form can be read.
-        </p>
-      )}
       {forms.data.map((form) => (
         <FormCard key={form.id} form={form} />
       ))}
