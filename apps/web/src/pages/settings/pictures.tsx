@@ -184,7 +184,8 @@ function RunCard({ run }: { run: PictureCopyRun }) {
           <p className="text-sm text-muted-foreground">
             {run.kinds.map((kind) => KIND_NAMES[kind]).join(", ")} ·{" "}
             {run.cohort_name ? `Cohort ${run.cohort_name}` : "every cohort"}
-            {run.redo ? " · copying again what was already here" : ""} · started{" "}
+            {run.redo ? " · copying again what was already here" : ""}
+            {run.limit ? ` · only the first ${run.limit.toLocaleString()}` : ""} · started{" "}
             {new Date(run.started_at).toLocaleString()}{" "}
             {run.automatic ? "by the nightly copy" : run.started_by ? `by ${run.started_by}` : ""}
           </p>
@@ -224,9 +225,12 @@ function CopySection({ state }: { state: PictureCopyState }) {
   const [kinds, setKinds] = useState<PictureKind[]>(state.choices.kinds)
   const [cohort, setCohort] = useState("")
   const [redo, setRedo] = useState(false)
+  const [onlyFirst, setOnlyFirst] = useState("")
+  const limit = onlyFirst.trim() ? Number(onlyFirst) : null
+  const limitIsWrong = limit !== null && (!Number.isInteger(limit) || limit < 1)
   const start = useMutation({
     mutationFn: () =>
-      startPictureCopy({ kinds, cohort: cohort ? Number(cohort) : null, redo }),
+      startPictureCopy({ kinds, cohort: cohort ? Number(cohort) : null, redo, limit }),
     onSuccess: (newState) => queryClient.setQueryData(QUERY_KEY, newState),
   })
   const inProgress = Boolean(state.run?.in_progress)
@@ -273,6 +277,19 @@ function CopySection({ state }: { state: PictureCopyState }) {
               </select>
             </label>
             <label className="flex items-center gap-2 text-sm">
+              Only the first
+              <input
+                type="number"
+                min={1}
+                aria-label="Only the first"
+                placeholder="all"
+                className="h-10 w-24 rounded-lg border bg-white px-3 text-sm"
+                value={onlyFirst}
+                onChange={(event) => setOnlyFirst(event.target.value)}
+              />
+              pictures
+            </label>
+            <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={redo}
@@ -293,7 +310,10 @@ function CopySection({ state }: { state: PictureCopyState }) {
               {errorText(start.error, "The copy could not be started.")}
             </p>
           )}
-          <Button disabled={kinds.length === 0 || start.isPending} onClick={() => start.mutate()}>
+          <Button
+            disabled={kinds.length === 0 || limitIsWrong || start.isPending}
+            onClick={() => start.mutate()}
+          >
             Start copying
           </Button>
         </div>

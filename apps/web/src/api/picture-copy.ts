@@ -39,6 +39,7 @@ export interface PictureCopyRun {
   cohort: number | null
   cohort_name: string | null
   redo: boolean
+  limit: number | null
   automatic: boolean
   totals: Record<string, number>
   counts: Record<string, Record<PictureOutcome, number>>
@@ -85,6 +86,8 @@ export const startPictureCopy = (copy: {
   kinds: PictureKind[]
   cohort: number | null
   redo: boolean
+  // Stop after this many pictures, to try a few first. null copies them all.
+  limit: number | null
 }) => api.post<PictureCopyState>("/picture-copy/start/", copy).then((response) => response.data)
 
 export const stopPictureCopy = () =>
