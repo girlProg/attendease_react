@@ -479,7 +479,7 @@ function RunCard({ run }: { run: PictureCopyRun }) {
             {run.kinds.map((kind) => KIND_NAMES[kind]).join(", ")} ·{" "}
             {run.cohort_name ? `Cohort ${run.cohort_name}` : "every cohort"}
             {run.redo ? " · copying again what was already here" : ""}
-            {run.limit ? ` · only the first ${run.limit.toLocaleString()}` : ""} · started{" "}
+            {run.limit ? ` · only the first ${run.limit.toLocaleString()} of each kind` : ""} · started{" "}
             {new Date(run.started_at).toLocaleString()}{" "}
             {run.automatic ? "by the nightly copy" : run.started_by ? `by ${run.started_by}` : ""}
           </p>
@@ -581,7 +581,7 @@ function CopySection({ state }: { state: PictureCopyState }) {
                 value={onlyFirst}
                 onChange={(event) => setOnlyFirst(event.target.value)}
               />
-              pictures
+              of each kind
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input
