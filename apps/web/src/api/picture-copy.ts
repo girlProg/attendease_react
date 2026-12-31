@@ -57,6 +57,36 @@ export interface KoboPictureSearch {
   started_by: string | null
 }
 
+// One reading of the Kobo record of every student tied to a submission: the
+// record is kept whole, missing picture links are saved and blanks are filled.
+// Form names and counts only.
+export interface KoboRecordRun {
+  id: number
+  status: "queued" | "running" | "stopping" | "stopped" | "finished"
+  in_progress: boolean
+  forms: {
+    uid: string
+    name: string
+    students: number
+    read: number
+    done: boolean
+    error: string
+  }[]
+  counts: {
+    saved: number
+    filled: number
+    differ: number
+    links: { caregiver: number; consent: number }
+    // How many records differ from the MIS, per field.
+    fields: Record<string, number>
+  }
+  note: string
+  started_at: string
+  updated_at: string
+  finished_at: string | null
+  started_by: string | null
+}
+
 export interface PictureCopyRun {
   id: number
   status: "queued" | "running" | "stopping" | "stopped" | "finished"
@@ -92,6 +122,15 @@ export interface PictureCopyState {
   }
   run: PictureCopyRun | null
   search: KoboPictureSearch | null
+  records: {
+    // Students who know their Kobo form and submission.
+    tied: number
+    // Of those, whose record has been read and kept.
+    saved: number
+    // Of those, where the MIS and Kobo say different things.
+    differ: number
+    run: KoboRecordRun | null
+  }
 }
 
 export interface PicturePreview {
@@ -143,6 +182,15 @@ export const startPictureSearch = () =>
 
 export const stopPictureSearch = () =>
   api.post<PictureCopyState>("/picture-copy/find/stop/").then((response) => response.data)
+
+export const startKoboRecords = () =>
+  api.post<PictureCopyState>("/picture-copy/records/").then((response) => response.data)
+
+export const stopKoboRecords = () =>
+  api.post<PictureCopyState>("/picture-copy/records/stop/").then((response) => response.data)
+
+export const downloadKoboDifferences = () =>
+  downloadFile("/picture-copy/records/differences/", "kobo-record-differences.csv")
 
 // Fetches a few real pictures and shows them; nothing is saved.
 export const tryPictureOptions = (options: {

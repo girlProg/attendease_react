@@ -9,12 +9,15 @@ import { getCohorts } from "@/api/attendance"
 import { Dialog, DialogPopup, DialogTitle } from "@workspace/ui/components/dialog"
 import { useProtectedImage } from "@/hooks/use-protected-image"
 import {
+  downloadKoboDifferences,
   downloadRefusedPictures,
   getLatestCopies,
   getPictureCopy,
   savePictureOptions,
   startPictureCopy,
+  startKoboRecords,
   startPictureSearch,
+  stopKoboRecords,
   stopPictureCopy,
   stopPictureSearch,
   tryPictureOptions,
@@ -72,7 +75,9 @@ export function PictureSettingsPage() {
     queryKey: QUERY_KEY,
     queryFn: getPictureCopy,
     refetchInterval: (query) =>
-      query.state.data?.run?.in_progress || query.state.data?.search?.in_progress
+      query.state.data?.run?.in_progress ||
+      query.state.data?.search?.in_progress ||
+      query.state.data?.records?.run?.in_progress
         ? WHILE_COPYING_MS
         : OTHERWISE_MS,
   })
@@ -83,6 +88,7 @@ export function PictureSettingsPage() {
     <div className="space-y-5">
       <SummarySection state={state.data} />
       <SearchSection state={state.data} />
+      <RecordsSection state={state.data} />
       <CopySection state={state.data} />
       <LatestSection state={state.data} />
       <OptionsSection key={state.data.options.updated_at ?? "new"} state={state.data} />
@@ -284,6 +290,151 @@ function SearchSection({ state }: { state: PictureCopyState }) {
           {search ? "Search again" : "Find the pictures"}
         </Button>
       )}
+    </section>
+  )
+}
+
+/**
+ * The old system kept only part of what the form collected. Once a search has
+ * tied students to their Kobo submissions, this reads each one whole: the
+ * record is kept, the caregiver picture and consent form links are saved for
+ * the copy, and what is empty on the MIS is filled. The MIS is never changed.
+ */
+function RecordsSection({ state }: { state: PictureCopyState }) {
+  const queryClient = useQueryClient()
+  const { records } = state
+  const { run } = records
+  const start = useMutation({
+    mutationFn: startKoboRecords,
+    onSuccess: (newState) => queryClient.setQueryData(QUERY_KEY, newState),
+  })
+  const stop = useMutation({
+    mutationFn: stopKoboRecords,
+    onSuccess: (newState) => queryClient.setQueryData(QUERY_KEY, newState),
+  })
+  const inProgress = Boolean(run?.in_progress)
+  const heading = run && {
+    queued: "Starting…",
+    running: "Reading the records on Kobo",
+    stopping: "Stopping…",
+    stopped: "The last reading was stopped",
+    finished: "The last reading finished",
+  }[run.status]
+  const fields = run ? Object.entries(run.counts.fields).sort((one, other) => other[1] - one[1]) : []
+
+  return (
+    <section className="space-y-4 rounded-2xl border bg-white p-5">
+      <h2 className="font-semibold">Read the records from Kobo</h2>
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <Info className="mt-0.5 size-4 shrink-0" />
+        The old system kept only part of what the enrolment form collected. This reads the Kobo
+        record of every student the search above tied to one, and keeps all of it. Where a
+        caregiver picture or consent form has no link here, the link is saved so the copy below
+        can fetch it. What is empty here (the visit, GPS, the caregiver's details) is filled.
+        Nothing already on the MIS is changed: where the two differ, it is counted and listed.
+      </p>
+      <p className="text-sm">
+        {records.saved.toLocaleString()} of {records.tied.toLocaleString()} students tied to a
+        Kobo record have been read
+        {records.differ > 0 &&
+          ` · ${records.differ.toLocaleString()} differ from the MIS in some way`}
+      </p>
+      {run && (
+        <div className="space-y-3 rounded-xl border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">{heading}</p>
+              <p className="text-sm text-muted-foreground">
+                Started {new Date(run.started_at).toLocaleString()}
+                {run.started_by ? ` by ${run.started_by}` : ""}
+              </p>
+            </div>
+            {(run.status === "queued" || run.status === "running") && (
+              <Button variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>
+                Stop
+              </Button>
+            )}
+          </div>
+          <Bar
+            done={run.counts.saved}
+            total={run.forms.reduce((sum, form) => sum + form.students, 0)}
+          />
+          <p className="text-sm">
+            {run.counts.saved.toLocaleString()} records kept ·{" "}
+            {run.counts.links.caregiver.toLocaleString()} caregiver picture links saved ·{" "}
+            {run.counts.links.consent.toLocaleString()} consent form links saved ·{" "}
+            {run.counts.filled.toLocaleString()} students had something filled ·{" "}
+            {run.counts.differ.toLocaleString()} differ from the MIS
+          </p>
+          {inProgress && (
+            <p className="text-sm text-muted-foreground">
+              You can leave this page; the reading carries on.
+            </p>
+          )}
+          <div className="max-h-64 overflow-y-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-muted text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Form</th>
+                  <th className="px-3 py-2 text-right font-medium">Students tied</th>
+                  <th className="px-3 py-2 text-right font-medium">Submissions read</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {run.forms.map((form) => (
+                  <tr key={form.uid} className="border-t">
+                    <td className="px-3 py-2">{form.name || form.uid}</td>
+                    <td className="px-3 py-2 text-right">{form.students.toLocaleString()}</td>
+                    <td className="px-3 py-2 text-right">{form.read.toLocaleString()}</td>
+                    <td className="px-3 py-2">
+                      {form.error ? (
+                        <span className="text-destructive">{form.error}</span>
+                      ) : form.done ? (
+                        "Read"
+                      ) : form.read > 0 ? (
+                        "Reading…"
+                      ) : (
+                        "Waiting"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {fields.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Where Kobo and the MIS differ</p>
+              <ul className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                {fields.map(([field, count]) => (
+                  <li key={field} className="flex justify-between gap-3">
+                    <span>{field}</span>
+                    <span className="font-medium">{count.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      {start.isError && (
+        <p className="text-sm text-destructive">
+          {errorText(start.error, "The reading could not be started.")}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        {!inProgress && (
+          <Button disabled={start.isPending || records.tied === 0} onClick={() => start.mutate()}>
+            {run ? "Read again" : "Read the records"}
+          </Button>
+        )}
+        {records.differ > 0 && (
+          <Button variant="outline" onClick={() => downloadKoboDifferences()}>
+            Download the differences
+          </Button>
+        )}
+      </div>
     </section>
   )
 }
